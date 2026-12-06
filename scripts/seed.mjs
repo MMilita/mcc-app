@@ -1,13 +1,21 @@
 // Carica su Firestore i dati iniziali della lega (franchigie, record, classifica, config).
 // Uso: npm run seed   (usa il token gcloud dell'account indicato in .local.json)
 import { readFileSync } from 'node:fs';
-import { commit } from './firestore.mjs';
+import { commit, listDocs } from './firestore.mjs';
 import { local } from './local.mjs';
 
 const read = (f) => JSON.parse(readFileSync(new URL(`../seed/${f}`, import.meta.url)));
 const franchises = read('franchises.json');
 const records = read('records.json');
 const standings = read('standings.json');
+
+// Il seed riscrive franchigie (rose e contratti modificati dalla dashboard) e configurazione:
+// su un database già popolato si rifiuta, salvo `npm run seed -- --force`.
+const FORCE = process.argv.includes('--force');
+if (!FORCE && (await listDocs('franchises')).length) {
+  console.error('Firestore ha già le franchigie: il seed le sovrascriverebbe. Usa `npm run seed -- --force` solo se è voluto.');
+  process.exit(1);
+}
 
 const docs = [
   ...franchises.map((f) => ({ path: `franchises/${f.id}`, data: f })),
@@ -31,7 +39,8 @@ const docs = [
       round: '3/3',
     },
   },
-  { path: 'config/admins', data: { emails: local.admins || [] } },
+  // mai una lista admin vuota (bloccherebbe tutti fuori dalla dashboard)
+  ...(local.admins?.length ? [{ path: 'config/admins', data: { emails: local.admins } }] : []),
 ];
 
 const count = await commit(docs);

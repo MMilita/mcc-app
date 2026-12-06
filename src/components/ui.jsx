@@ -1,5 +1,5 @@
 import { CONTRACT_KINDS } from '../lib/cap';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 // Componenti grafici condivisi del brand MCC
 // colori canotta: [corpo, bordini/scritte, numero]
 export const NBA_COLORS = {
@@ -13,11 +13,10 @@ export const NBA_COLORS = {
   UTA: ['#002B5C', '#F9A01B', '#FFFFFF'], WAS: ['#002B5C', '#E31837', '#FFFFFF'],
 };
 
-let jerseyUid = 0;
 // Canotta da basket disegnata in SVG (forma, bordini, sigla squadra ad arco, numero)
 export function Jersey({ team, number = '', className = 'jersey' }) {
   const [body, trim, numc] = NBA_COLORS[team] || ['#24304d', '#d00000', '#ffffff'];
-  const id = `j${(jerseyUid += 1)}`;
+  const id = `j${useId().replace(/:/g, '')}`; // id SVG stabili tra un render e l'altro
   const outline = 'M31 3 H41 C43 15 57 15 59 3 H69 C70 14 75 24 88 28 V104 C70 108 30 108 12 104 V28 C25 24 30 14 31 3 Z';
   const n = String(number || '');
   return (
@@ -84,10 +83,6 @@ export function Spinner({ label = 'Caricamento', delay = 400 }) {
       {show && <img src="/brand/mcc-logo-240.webp" alt="" width="64" height="78" />}
     </div>
   );
-}
-
-export function BrandMark({ size = 30 }) {
-  return <img className="brandmark" src="/brand/mcc-logo-240.webp" alt="" style={{ height: size, width: 'auto' }} />;
 }
 
 export function Sheet({ onClose, children }) {

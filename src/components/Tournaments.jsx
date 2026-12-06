@@ -4,7 +4,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { normTeam, useH2H } from '../lib/h2h';
-import { bracket8, game, istGroupMds, istGroupTable, istKnockout, istPots, istSchedule, parseMds, playIn, pointsIndex, standingsAt } from '../lib/tournaments';
+import { bracket8, game, istGroupMds, istGroupTable, istKnockout, istPots, istPotsFromGroups, istSchedule, parseMds, playIn, pointsIndex, standingsAt } from '../lib/tournaments';
 import { FranchiseLogo, Spinner } from './ui';
 
 export function useTournamentsConfig() {
@@ -15,9 +15,11 @@ export function useTournamentsConfig() {
 
 const STATUS = { played: 'Finale', live: 'In corso', scheduled: 'Da giocare', tbd: 'Da definire' };
 
+const champName = (t) => t.replace(/[^\p{L}\p{N} ]/gu, '').trim();
+
 function Team({ name, score, win, home, seed }) {
-  const { franchises } = useData();
-  const f = franchises.find((x) => normTeam(x.name) === normTeam(name || ''));
+  const { franchiseByName } = useData();
+  const f = franchiseByName(name);
   return (
     <div className={`tg-team ${win ? 'win' : ''}`}>
       {seed && <span className="tg-seed">{seed}</span>}
@@ -84,6 +86,47 @@ function Bracket({ b, seeds, titles = ['Quarti', 'Semifinali', 'Finale'] }) {
   );
 }
 
+// calcolo In-Season condiviso tra pagina Tornei e home pubblica
+function istModel(ist, idx, current, rsRows) {
+  const pots = istPotsFromGroups(ist.groups);
+  const gmds = istGroupMds(ist);
+  const rounds = istSchedule(ist.groups, pots, gmds);
+  const played = rounds.flatMap((r) => r.games.map((g) => game(idx, current, g.a, g.b, r.md)));
+  const tables = Object.fromEntries(Object.entries(ist.groups).map(([g, ts]) => [g, istGroupTable(ts, played, rsRows)]));
+  const groupsDone = current > Math.max(...gmds);
+  const ko = istKnockout({ ...ist, groupsDone }, tables, idx, current);
+  return { rounds, tables, groupsDone, ko };
+}
+
+function IstGroups({ tables }) {
+  return (
+    <div className="tg-groups">
+      {Object.entries(tables).map(([g, rows]) => (
+        <div key={g} className="card table-wrap">
+          <div className="pad" style={{ paddingBottom: 0 }}><h3>Girone {g}</h3></div>
+          <table><thead><tr><th>#</th><th>Franchigia</th><th>V</th><th>P</th><th>PF</th></tr></thead>
+            <tbody>{rows.map((r, i) => <tr key={r.team} className={i < 2 ? 'tg-q' : ''}><td className="num">{i + 1}</td><td><Team name={r.team} /></td><td className="num">{r.w}</td><td className="num">{r.l}</td><td className="num">{fmt(r.pf, 1)}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function IstKnockout({ ko, ist }) {
+  return (
+    <div className="tg-bracket">
+      <div className="tg-col"><h4>Quarti · G{ist.qfMd || 25}</h4>{ko.qf.map((g, i) => <GameCard key={i} g={g} label={`QF${i + 1}`} />)}</div>
+      <div className="tg-col"><h4>Semifinali · G{ist.sfMd || 27}</h4>{ko.sf.map((g, i) => <GameCard key={i} g={g} label={`SF${i + 1}`} />)}</div>
+      <div className="tg-col"><h4>Finale · G{ist.fMd || 29}</h4><GameCard g={ko.f} label="Finale" />{ko.champion && <div className="tg-champ">Vince l'In-Season: {champName(ko.champion)}</div>}</div>
+    </div>
+  );
+}
+
+function IstRound({ r, idx, current }) {
+  return r.games.map((g, i) => <GameCard key={i} g={game(idx, current, g.a, g.b, r.md)} label={g.group ? `Girone ${g.group}` : `Fascia ${g.pot}`} />);
+}
+
 export default function Tournaments() {
   const { loading, matchdays, meta } = useH2H();
   const cfg = useTournamentsConfig();
@@ -99,8 +142,8 @@ export default function Tournaments() {
 
   // ----- In-Season -----
   const istView = () => {
-    const pots = ist.pots || istPots(refRows);
     if (!ist.groups) {
+      const pots = istPots(refRows);
       return (
         <div className="grid">
           <p className="muted">Sorteggio dei gironi non ancora effettuato. Fasce provvisorie in base alla classifica dopo la G{Math.min(ist.refMd || 15, current)}:</p>
@@ -108,37 +151,19 @@ export default function Tournaments() {
         </div>
       );
     }
-    const gmds = istGroupMds(ist);
-    const rounds = istSchedule(ist.groups, pots, gmds);
-    const played = rounds.flatMap((r) => r.games.map((g) => game(idx, current, g.a, g.b, r.md)));
-    const tables = Object.fromEntries(Object.entries(ist.groups).map(([g, ts]) => [g, istGroupTable(ts, played, rsRows)]));
-    const groupsDone = current > Math.max(...gmds);
-    const ko = istKnockout({ ...ist, groupsDone }, tables, idx, current);
+    const { rounds, tables, ko } = istModel(ist, idx, current, rsRows);
     return (
       <div className="grid">
-        <div className="tg-groups">
-          {Object.entries(tables).map(([g, rows]) => (
-            <div key={g} className="card table-wrap">
-              <div className="pad" style={{ paddingBottom: 0 }}><h3>Girone {g}</h3></div>
-              <table><thead><tr><th>#</th><th>Franchigia</th><th>V</th><th>P</th><th>PF</th></tr></thead>
-                <tbody>{rows.map((r, i) => <tr key={r.team} className={i < 2 ? 'tg-q' : ''}><td className="num">{i + 1}</td><td><Team name={r.team} /></td><td className="num">{r.w}</td><td className="num">{r.l}</td><td className="num">{fmt(r.pf, 1)}</td></tr>)}</tbody>
-              </table>
-            </div>
-          ))}
-        </div>
+        <IstGroups tables={tables} />
         <p className="small muted">Le prime due di ogni girone ai quarti. Spareggi: scontri diretti, punti nel torneo, posizione in Regular Season. Campo neutro.</p>
         <h3>Fase a eliminazione</h3>
-        <div className="tg-bracket">
-          <div className="tg-col"><h4>Quarti · G{ist.qfMd || 25}</h4>{ko.qf.map((g, i) => <GameCard key={i} g={g} label={`QF${i + 1}`} />)}</div>
-          <div className="tg-col"><h4>Semifinali · G{ist.sfMd || 27}</h4>{ko.sf.map((g, i) => <GameCard key={i} g={g} label={`SF${i + 1}`} />)}</div>
-          <div className="tg-col"><h4>Finale · G{ist.fMd || 29}</h4><GameCard g={ko.f} label="Finale" />{ko.champion && <div className="tg-champ">Vince l'In-Season: {ko.champion.replace(/[^\p{L}\p{N} ]/gu, '').trim()}</div>}</div>
-        </div>
+        <IstKnockout ko={ko} ist={ist} />
         <h3>Calendario gironi</h3>
         <div className="tg-rounds">
           {rounds.map((r) => (
             <div key={r.round} className="card pad">
               <div className="row between"><h4>Turno {r.round} · G{r.md}</h4><span className="pill">{r.kind === 'girone' ? 'Girone' : 'Fascia'}</span></div>
-              {r.games.map((g, i) => <GameCard key={i} g={game(idx, current, g.a, g.b, r.md)} label={g.group ? `Girone ${g.group}` : `Fascia ${g.pot}`} />)}
+              <IstRound r={r} idx={idx} current={current} />
             </div>
           ))}
         </div>
@@ -175,6 +200,44 @@ export default function Tournaments() {
       )}
       {tab === 'playoff' && <><Bracket b={po} seeds={poSeeds} /><p className="small muted">Serie al meglio di {cfg.playoff?.bestOf || 3}: gara 1, 3 e 5 in casa della squadra meglio classificata (+15 punti). Le perdenti delle semifinali si giocano il 3°-4° posto; le eliminate al primo turno continuano nel tabellone parallelo.</p></>}
       {tab === 'playout' && <><Bracket b={pl} seeds={plSeeds} titles={['Primo turno', 'Semifinali', 'Finale']} /><p className="small muted">Il Playout assegna l'ordine delle prime scelte al FantaDraft. Serie al meglio di {cfg.playout?.bestOf || 3}. Come nei Playoff: finale 3°-4° tra le perdenti delle semifinali e tabellone parallelo per le eliminate al primo turno.</p></>}
+    </div>
+  );
+}
+
+// In-Season Tournament nella home pubblica: visibile solo quando il torneo è attivo
+// (gironi sorteggiati, fino alla giornata dopo la finale). Usa i dati pubblici di league/h2h_public.
+export function istActive(cfg, current) {
+  return !!cfg?.ist?.groups && !!current && current <= (cfg.ist.fMd || 29) + 1;
+}
+
+export function IstHome({ cfg, pub }) {
+  const current = pub?.matchday || 0;
+  const ist = cfg?.ist || {};
+  const active = istActive(cfg, current);
+  const model = useMemo(() => {
+    if (!active) return null;
+    const idx = {};
+    for (const [md, row] of Object.entries(pub?.ptsByMd || {})) idx[md] = { pts: Object.fromEntries(Object.entries(row).map(([t, p]) => [normTeam(t), p])) };
+    // giornata in corso: punteggi live dal riepilogo pubblico
+    const cur = {};
+    for (const m of pub?.current || []) { if (m.hs != null) cur[normTeam(m.home)] = m.hs; if (m.as != null) cur[normTeam(m.away)] = m.as; }
+    if (Object.keys(cur).length) idx[current] = { pts: cur };
+    const rsRows = (pub?.standings || []).map((r, i) => ({ team: r.team, pos: r.position || i + 1 }));
+    const m = istModel(ist, idx, current, rsRows);
+    // turno da mostrare: quello della giornata in corso, altrimenti il prossimo
+    return { ...m, idx, round: m.rounds.find((r) => r.md === current) || m.rounds.find((r) => r.md > current) };
+  }, [active, pub, ist, current]);
+  if (!model) return null;
+  const { groupsDone, round, tables, ko, idx } = model;
+  return (
+    <div className="grid">
+      {!groupsDone && round && (
+        <div>
+          <h3 style={{ margin: '0 0 8px' }}>Turno {round.round} · G{round.md} <span className="pill">{round.kind === 'girone' ? 'Girone' : 'Fascia'}</span></h3>
+          <div className="tg-rounds"><IstRound r={round} idx={idx} current={current} /></div>
+        </div>
+      )}
+      {groupsDone ? <IstKnockout ko={ko} ist={ist} /> : <IstGroups tables={tables} />}
     </div>
   );
 }

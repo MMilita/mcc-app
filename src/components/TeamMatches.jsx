@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
-import { normTeam, teamSchedule, useH2H } from '../lib/h2h';
+import { teamSchedule, useH2H } from '../lib/h2h';
 import { FranchiseLogo, Spinner } from './ui';
 import MatchDetail from './MatchDetail';
 
@@ -12,7 +12,7 @@ export function useTeamSchedule(teamName) {
 }
 
 export default function TeamMatches({ franchise, compact = false }) {
-  const { franchises } = useData();
+  const { franchiseByName } = useData();
   const { loading, games, error } = useTeamSchedule(franchise?.name);
   const [tab, setTab] = useState('past');
   const [open, setOpen] = useState(null);
@@ -23,7 +23,7 @@ export default function TeamMatches({ franchise, compact = false }) {
   const w = past.filter((g) => g.result === 'W').length; const l = past.filter((g) => g.result === 'L').length;
   const avg = past.length ? past.reduce((s, g) => s + (g.me || 0), 0) / past.length : 0;
   const avgOpp = past.length ? past.reduce((s, g) => s + (g.oppPts || 0), 0) / past.length : 0;
-  const byName = (n) => franchises.find((x) => normTeam(x.name) === normTeam(n));
+  const byName = franchiseByName;
   const list = (tab === 'past' ? past : future).slice(0, compact ? 4 : undefined);
 
   return (

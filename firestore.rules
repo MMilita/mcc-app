@@ -3,8 +3,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    // email verificata: con Google lo è sempre; impedisce di spacciarsi per un admin se un giorno si attiva email/password
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
     function isAdmin() {
-      return signedIn() &&
+      return verified() &&
         request.auth.token.email in get(/databases/$(database)/documents/config/admins).data.emails;
     }
     // membro della lega = GM con franchigia assegnata oppure Commissioner (non basta un account Google qualsiasi)
@@ -39,7 +41,7 @@ service cloud.firestore {
       // alla creazione il profilo può ricevere la franchigia pre-assegnata dal Commissioner (config/gmEmails)
       allow create: if signedIn() && request.auth.uid == uid &&
         (!('franchiseId' in request.resource.data) ||
-         request.resource.data.franchiseId == get(/databases/$(database)/documents/config/gmEmails).data.map[request.auth.token.email]);
+         (verified() && request.resource.data.franchiseId == get(/databases/$(database)/documents/config/gmEmails).data.map[request.auth.token.email.lower()]));
       allow update: if isAdmin() ||
         (signedIn() && request.auth.uid == uid &&
          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['franchiseId', 'role']));

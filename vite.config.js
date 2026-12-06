@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt', // aggiornamento applicato da main.jsx quando la pagina non è in uso
       injectRegister: false,
       includeAssets: ['icons/favicon.png', 'icons/apple-touch-icon.png', 'brand/mcc-logo-240.webp'],
       manifest: {
@@ -28,8 +28,7 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: '/index.html',
-        skipWaiting: true,
-        clientsClaim: true,
+        navigateFallbackDenylist: [/^\/__\//], // pagine riservate Firebase (login)
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         globIgnores: ['brand/mcc-logo.png'],

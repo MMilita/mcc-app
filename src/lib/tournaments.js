@@ -12,7 +12,7 @@ export function pointsIndex(matchdays) {
     for (const m of md.matches || []) {
       for (const t of [m.home_team, m.away_team]) if (t?.name) row[normTeam(t.name)] = t.pts;
     }
-    idx[md.number] = { pts: row, past: !!md.past };
+    idx[md.number] = { pts: row };
   }
   return idx;
 }
@@ -51,6 +51,10 @@ export function istPots(rows) {
   return [t.slice(0, 4), t.slice(4, 8), t.slice(8, 12), t.slice(12, 16)];
 }
 
+// le fasce si ricavano dai gironi (in ogni girone la squadra i viene dalla fascia i): così non si salvano
+// array dentro array, che Firestore non accetta
+export const istPotsFromGroups = (groups) => [0, 1, 2, 3].map((p) => Object.values(groups || {}).map((g) => g[p]));
+
 // sorteggio: 4 gironi da 4 squadre, una per fascia
 export function istDraw(pots) {
   const shuffle = (a) => { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; };
@@ -79,16 +83,22 @@ export function istSchedule(groups, pots, mdsOrStart) {
 export function istGroupTable(teams, playedGames, rsRows) {
   const t = Object.fromEntries(teams.map((x) => [x, { team: x, w: 0, l: 0, pf: 0, g: 0 }]));
   for (const gm of playedGames) {
-    for (const [me, op, p] of [[gm.a, gm.b, gm.pa], [gm.b, gm.a, gm.pb]]) {
+    for (const [me, p] of [[gm.a, gm.pa], [gm.b, gm.pb]]) {
       if (!t[me] || gm.status !== 'played') continue;
       t[me].g += 1; t[me].pf += p || 0;
       if (gm.winner === me) t[me].w += 1; else t[me].l += 1;
-      void op;
     }
   }
   const rsPos = Object.fromEntries((rsRows || []).map((r) => [normTeam(r.team), r.pos]));
-  const h2h = (x, y) => playedGames.filter((gm) => gm.status === 'played' && ((gm.a === x && gm.b === y) || (gm.a === y && gm.b === x))).reduce((s, gm) => s + (gm.winner === x ? 1 : -1), 0);
-  return Object.values(t).sort((x, y) => y.w - x.w || h2h(y.team, x.team) || y.pf - x.pf || (rsPos[normTeam(x.team)] || 99) - (rsPos[normTeam(y.team)] || 99));
+  // spareggio tra tutte le squadre a pari vittorie: vittorie negli scontri diretti tra loro (classifica
+  // avulsa, valida anche con 3 squadre a pari merito), poi punti nel torneo, poi posizione in Regular Season
+  const rows = Object.values(t);
+  const tiedWins = {};
+  for (const r of rows) {
+    const tied = new Set(rows.filter((x) => x.w === r.w).map((x) => x.team));
+    tiedWins[r.team] = playedGames.filter((gm) => gm.status === 'played' && tied.has(gm.a) && tied.has(gm.b) && gm.winner === r.team).length;
+  }
+  return rows.sort((x, y) => y.w - x.w || tiedWins[y.team] - tiedWins[x.team] || y.pf - x.pf || (rsPos[normTeam(x.team)] || 99) - (rsPos[normTeam(y.team)] || 99));
 }
 
 export function istKnockout(cfg, tables, idx, current) {

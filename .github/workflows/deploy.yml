@@ -8,6 +8,11 @@ permissions:
   contents: read
   id-token: write
 
+# deploy in ordine: uno alla volta, l'ultimo push vince
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest

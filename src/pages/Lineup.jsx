@@ -3,15 +3,16 @@
 //  - Giornata (G) divisa in Turni (T1, T2, …): un giocatore si blocca quando inizia la partita della sua squadra
 //  - Sostituzioni aperte tra un turno e l'altro (countdown al prossimo turno), non automatiche
 //  - Quintetto 100% (moduli 2-2-1, 1-2-2, 1-3-1, 2-1-2, 3-1-1), 6° uomo 100%, panchina 50%, tribuna 0%
-//  - Capitano ×1,5; chi entra deve ancora giocare; chi ha già giocato può solo scendere (es. titolare → panchina)
+//  - Capitano ×1,5, cambiabile a ogni turno purché il nuovo non abbia ancora giocato;
+//    chi entra deve ancora giocare; chi ha già giocato può solo scendere (es. titolare → panchina)
 //  - Drag & drop (tieni premuto su touch, trascina col mouse) oppure tocco → Capitano / Sostituisci / Tribuna
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { addDoc, collection, doc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { keyOf, salaryOf } from '../lib/cap';
-import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, matchFor, matchdayState } from '../lib/timing';
+import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, matchFor, matchdayState, roundWindows } from '../lib/timing';
 import { FranchiseLogo, Icon, Jersey, RoleTag, Sheet, Spinner } from '../components/ui';
 import PlayerDetail from '../components/PlayerDetail';
 
@@ -53,8 +54,9 @@ function normalize(saved, names) {
   const keep = (n) => (n && names.includes(n) ? n : null);
   const l = {
     starters: [0, 1, 2, 3, 4].map((i) => keep(saved.starters?.[i])), sixth: keep(saved.sixth),
-    bench: [0, 1, 2, 3].map((i) => keep(saved.bench?.[i])), tribuna: (saved.tribuna || []).filter((n) => names.includes(n)), captain: keep(saved.captain),
+    bench: [0, 1, 2, 3].map((i) => keep(saved.bench?.[i])), tribuna: (saved.tribuna || []).filter((n) => names.includes(n)), captain: null,
   };
+  l.captain = l.starters.includes(saved.captain) ? saved.captain : null; // il capitano vale solo in quintetto
   const placed = new Set([...l.starters, l.sixth, ...l.bench, ...l.tribuna].filter(Boolean));
   names.forEach((n) => { if (!placed.has(n)) l.tribuna.push(n); });
   return l;
@@ -87,7 +89,12 @@ function PCard({ p, slot, label, isCaptain, onClick, onPointerDown, state, showC
   let meta;
   if (showCr) meta = <><div><b>{fmt(p.dk?.cr)}</b><small>CR</small></div><div><b>{fmt(p.salary)}</b><small>STIP.</small></div></>;
   else if (p.resting) meta = <div style={{ gridColumn: '1 / -1' }}><b>{fmt(p.pdk)}</b><small>RIPOSO · MEDIA</small></div>;
-  else if (p.started) meta = <div style={{ gridColumn: '1 / -1' }}><b>{fmt(p.points * (isCaptain ? CAPTAIN_MULT : 1), 2)}</b><small>PT{isCaptain ? ` ×${CAPTAIN_MULT}` : ''}{p.match?.status === 'played' ? '' : ' · LIVE'}</small></div>;
+  else if (p.started) {
+    // punti come contano in formazione: panchina 50%, tribuna 0 (il punteggio pieno resta nella scheda giocatore)
+    const w = SLOT_WEIGHT[slot[0]];
+    const tag = isCaptain ? ` ×${CAPTAIN_MULT}` : w === 0.5 ? ' ·50%' : '';
+    meta = <div style={{ gridColumn: '1 / -1' }}><b>{fmt(p.points * w * (isCaptain ? CAPTAIN_MULT : 1), 2)}</b><small>PT{tag}{p.match?.status === 'played' ? '' : ' · LIVE'}</small></div>;
+  }
   else if (p.match) meta = <div style={{ gridColumn: '1 / -1' }}><b>T{p.match.round} <span style={{ fontSize: 11 }}>{p.match.home ? 'vs' : '@'}</span> {p.match.opp}</b><small>{fmtDay(p.match.startedAt)} {fmtTime(p.match.startedAt)}</small></div>;
   else meta = <div style={{ gridColumn: '1 / -1' }}><b>{fmt(p.pdk)}</b><small>PDK</small></div>;
   return (
@@ -112,23 +119,30 @@ export default function Lineup() {
   const f = franchiseById[fid];
   const canEdit = !!f && (isAdmin || fid === myFranchiseId);
   const now = useNow();
-  const schedule = live?.schedule;
-  const mdState = matchdayState(schedule, now);
+  // giornata conclusa e prossima già nota: la formazione si prepara per la prossima (giocatori sbloccati,
+  // salvataggio marcato con il numero della prossima giornata, così non tocca il punteggio di quella appena finita)
+  const curState = matchdayState(live?.schedule, now);
+  const upcoming = curState.ended && live?.next?.rounds?.length ? live.next : null;
+  const schedule = upcoming || live?.schedule;
+  const mdNumber = upcoming ? upcoming.number : live?.matchday?.number;
+  const livePoints = upcoming ? null : live?.points;
+  const mdState = upcoming ? matchdayState(schedule, now) : curState;
+  const firstStart = roundWindows(schedule)[0]?.first;
+  const firstStarted = firstStart != null && firstStart <= now;
 
   const roster = useMemo(() => (f?.roster || [])
     .filter((p) => ['G', 'A', 'C'].includes(p.role) && salaryOf(p) > 0)
     .map((p) => {
       const dk = playerByKey[keyOf(p.name)];
       const match = matchFor(dk?.team || p.team, schedule);
-      const pts = dk ? live?.points?.[String(dk.id)] : null;
+      const pts = dk ? livePoints?.[String(dk.id)] : null;
       const points = pts ? Object.values(pts).reduce((s, v) => s + v, 0) : 0;
-      const firstStarted = schedule ? hasStarted({ startedAt: schedule.rounds?.[0]?.matches?.[0]?.startedAt }, now) : false;
       return {
         ...p, dk, pdk: dk?.pdk || 0, salary: salaryOf(p), last: p.name.split(' ').slice(1).join(' ') || p.name,
         injured: (f.injured || []).some((x) => x.name === p.name),
         match, resting: !!schedule && !match, started: match ? hasStarted(match, now) : (!!schedule && firstStarted), points,
       };
-    }), [f, playerByKey, schedule, live?.points, now]);
+    }), [f, playerByKey, schedule, livePoints, now, firstStarted]);
   const byName = useMemo(() => Object.fromEntries(roster.map((p) => [p.name, p])), [roster]);
   const roleOf = useCallback((n) => byName[n]?.role, [byName]);
   const played = useCallback((n) => !!byName[n]?.started, [byName]);
@@ -147,6 +161,7 @@ export default function Lineup() {
   const [flashSlots, setFlashSlots] = useState([]);
   const pointerY = useRef(0);
   const dragRef = useRef(null);
+  const dragOver = useRef({});
   const suppressClick = useRef(false);
 
   useEffect(() => {
@@ -164,7 +179,9 @@ export default function Lineup() {
     setHistory([]);
   }, [saved, rosterNames]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const flash = (m, ms = 2400) => { setToast(m); setTimeout(() => setToast(null), ms); };
+  const toastTimer = useRef(null);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  const flash = (m, ms = 2400) => { clearTimeout(toastTimer.current); setToast(m); toastTimer.current = setTimeout(() => setToast(null), ms); };
   const commit = (next) => { setHistory((h) => [...h, l]); setL(next); };
   const dirty = useMemo(() => {
     if (!l || !canEdit) return false;
@@ -198,8 +215,7 @@ export default function Lineup() {
   }
   function setCaptain(name) {
     if (!l.starters.includes(name)) { flash('Il capitano deve essere nel quintetto'); return; }
-    if (played(name) && l.captain !== name) { flash(`${byName[name].last} ha già giocato: non può diventare capitano`); return; }
-    if (l.captain && played(l.captain) && l.captain !== name) { flash('Il capitano attuale ha già giocato: non si può più cambiare'); return; }
+    if (played(name) && l.captain !== name && saved?.captain !== name) { flash(`${byName[name].last} ha già giocato: non può diventare capitano`); return; }
     commit({ ...clone(l), captain: name });
   }
 
@@ -216,6 +232,7 @@ export default function Lineup() {
       pointerY.current = e.clientY;
       const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-slot]');
       const over = el?.dataset.slot && el.dataset.slot !== d.from ? el.dataset.slot : null;
+      dragOver.current = { over };
       setDrag({ from: d.from, x: e.clientX, y: e.clientY, over });
     };
     const up = () => {
@@ -223,7 +240,9 @@ export default function Lineup() {
       clearTimeout(d.timer);
       if (d.active) {
         suppressClick.current = true; setTimeout(() => { suppressClick.current = false; }, 50);
-        setDrag((cur) => { if (cur?.over) setTimeout(() => trySwapRef.current(cur.from, cur.over), 0); return null; });
+        const { over } = dragOver.current; dragOver.current = {};
+        setDrag(null);
+        if (over) setTimeout(() => trySwapRef.current(d.from, over), 0);
       }
     };
     const touchMove = (e) => { if (dragRef.current?.active) e.preventDefault(); };
@@ -272,8 +291,8 @@ export default function Lineup() {
   // punteggio live (punti reali per chi ha giocato) e proiezione (media PDK per chi deve giocare)
   const scoreOf = (n, w, proj) => {
     const p = byName[n]; if (!p) return 0;
-    const base = p.resting ? p.pdk : p.started ? p.points : (proj ? p.pdk : 0);
-    return base * w * (n === l.captain ? CAPTAIN_MULT : 1);
+    const base = p.resting ? 0 : p.started ? p.points : (proj ? p.pdk : 0);
+    return base * w * (n === l.captain && w === 1 ? CAPTAIN_MULT : 1);
   };
   const total = (proj) => l.starters.reduce((s, n) => s + scoreOf(n, 1, proj), 0) + scoreOf(l.sixth, 1, proj) + l.bench.reduce((s, n) => s + scoreOf(n, 0.5, proj), 0);
   const liveFpt = total(false);
@@ -308,18 +327,28 @@ export default function Lineup() {
     const emptyBench = [l.sixth, ...l.bench].filter((x) => !x).length;
     if (emptyBench > 0) { flash(`Completa la panchina: ${emptyBench === 1 ? 'manca 1 giocatore' : `mancano ${emptyBench} giocatori`} (6° uomo + 4 panchinari)`); return; }
     if (!l.captain) { flash('Scegli il capitano (tasto CAP)'); return; }
+    // stesse regole del calcolo ufficiale: chi ha già giocato non può valere più che nell'ultimo salvataggio,
+    // e non può diventare capitano (le mosse fatte senza salvare prima della partita non contano)
+    if (saved) {
+      const base = normalize(saved, roster.map((p) => p.name));
+      const up = roster.find((p) => played(p.name) && weight(slotOf(l, p.name) || 'T') > weight(slotOf(base, p.name) || 'T'));
+      if (up) { flash(`${up.last} ha già giocato: non può salire rispetto alla formazione salvata`); return; }
+      if (l.captain !== base.captain && played(l.captain)) { flash(`${byName[l.captain].last} ha già giocato: non può diventare capitano`); return; }
+    }
     if (e2e) { try { localStorage.setItem(`mcc-e2e-lineup-${fid}`, JSON.stringify(l)); } catch { /* */ } setSaved({ ...l, updatedBy: 'test' }); flash('Formazione salvata ✓'); return; }
     try {
-      const md = live?.matchday?.number || config.matchday || null;
-      await setDoc(doc(db, 'lineups', fid), { ...l, matchday: md, updatedAt: serverTimestamp(), updatedBy: user.displayName || 'GM' });
-      // storico non modificabile con l'orario del server: serve al calcolo ufficiale dei punti
-      await addDoc(collection(db, 'lineups', fid, 'history'), { ...l, matchday: md, savedAt: serverTimestamp(), by: user.uid });
+      const md = mdNumber || config.matchday || null;
+      // formazione + storico (non modificabile, orario del server, serve al calcolo ufficiale) in un'unica scrittura
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'lineups', fid), { ...l, matchday: md, updatedAt: serverTimestamp(), updatedBy: user.displayName || 'GM' });
+      batch.set(doc(collection(db, 'lineups', fid, 'history')), { ...l, matchday: md, savedAt: serverTimestamp(), by: user.uid });
+      await batch.commit();
       flash('Formazione salvata ✓');
     } catch (e) { flash(`Errore: ${e.code || e.message}`); }
   }
   function share() {
     const nm = (n) => (n ? `${n}${n === l.captain ? ' (C)' : ''}` : '—');
-    const text = `${f.name} · G${live?.matchday?.number || ''}\nQuintetto (${formation}): ${l.starters.map(nm).join(', ')}\n6° uomo: ${nm(l.sixth)}\nPanchina: ${l.bench.map(nm).join(', ')}`;
+    const text = `${f.name} · G${mdNumber || ''}\nQuintetto (${formation}): ${l.starters.map(nm).join(', ')}\n6° uomo: ${nm(l.sixth)}\nPanchina: ${l.bench.map(nm).join(', ')}`;
     if (navigator.share) navigator.share({ text }).catch(() => {});
     else navigator.clipboard?.writeText(text).then(() => flash('Formazione copiata: incollala su WhatsApp'));
   }
@@ -341,7 +370,7 @@ export default function Lineup() {
   const ROW_Y = { C: 16, A: 49, G: 82 };
   const placed = l.starters.map((n, i) => ({ n, i, role: n ? roleOf(n) : null }));
   const filled = { G: [], A: [], C: [] };
-  placed.filter((x) => x.n).forEach((x) => filled[x.role].push(x));
+  placed.filter((x) => x.n && filled[x.role]).forEach((x) => filled[x.role].push(x));
   const target = FORMATIONS.find(([g, a, c]) => filled.G.length <= g && filled.A.length <= a && filled.C.length <= c) || [2, 2, 1];
   const need = { G: target[0] - filled.G.length, A: target[1] - filled.A.length, C: target[2] - filled.C.length };
   placed.filter((x) => !x.n).forEach((x) => { const r = ['C', 'A', 'G'].find((k) => need[k] > 0) || 'G'; need[r] -= 1; x.role = r; filled[r].push(x); });
@@ -425,7 +454,7 @@ export default function Lineup() {
         <div className="lu">
           <div className="lu-head">
             <div className="top">
-              <div><b>{live?.matchday?.number || config.matchday || '–'}</b><small>GIORNATA</small></div>
+              <div><b>{mdNumber || config.matchday || '–'}</b><small>GIORNATA</small></div>
               <div><b>{mdState.round}/{mdState.total || live?.matchday?.numRounds || '–'}</b><small>TURNO</small></div>
               <div>
                 {mdState.open ? <span className="badge-open">{mdState.label}</span> : <span className="badge-closed">{mdState.label}</span>}
@@ -482,7 +511,7 @@ export default function Lineup() {
 
         <div className="card pad lu-panel">
           <div className="tabs" style={{ marginBottom: 12 }}>
-            {[['rosa', 'Rosa'], ['cal', `Calendario G${live?.matchday?.number || ''}`]].map(([k, lb]) => <button key={k} className={`tab ${panel === k ? 'on' : ''}`} onClick={() => setPanel(k)}>{lb}</button>)}
+            {[['rosa', 'Rosa'], ['cal', `Calendario G${mdNumber || ''}`]].map(([k, lb]) => <button key={k} className={`tab ${panel === k ? 'on' : ''}`} onClick={() => setPanel(k)}>{lb}</button>)}
           </div>
           {panel === 'rosa' ? rosterList : calendar}
           <p className="small muted" style={{ marginTop: 10 }}>Dati Dunkest{live?.updatedAt ? ` aggiornati ${live.updatedAt.toDate().toLocaleString('it-IT')}` : playersMeta?.updatedAt ? ` aggiornati ${playersMeta.updatedAt.toDate().toLocaleString('it-IT')}` : ''} · orari italiani</p>
@@ -517,7 +546,7 @@ export default function Lineup() {
           <div className="stat-strip" style={{ marginTop: 14 }}>
             <div><b>{fmt(selP.dk?.cr)}</b><small>CREDITI</small></div>
             <div><b>{fmt(selP.pdk)}</b><small>PDK</small></div>
-            <div><b>{selP.started && !selP.resting ? fmt(selP.points, 2) : '–'}</b><small>PT G{live?.matchday?.number || ''}</small></div>
+            <div><b>{selP.started && !selP.resting ? fmt(selP.points, 2) : '–'}</b><small>PT G{mdNumber || ''}</small></div>
             <div><b>{fmt(selP.salary)}</b><small>STIPENDIO</small></div>
           </div>
           {canEdit && (

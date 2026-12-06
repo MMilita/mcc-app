@@ -25,14 +25,20 @@ const t0 = performance.now();
 requestAnimationFrame(() => {
   const el = document.getElementById('splash');
   if (!el) return; // già mostrata in questa sessione
-  const wait = Math.max(0, 700 - (performance.now() - t0) - (performance.timeOrigin ? 0 : 0));
+  const wait = Math.max(0, 700 - (performance.now() - t0));
   setTimeout(() => { el.classList.add('hide'); setTimeout(() => el.remove(), 500); }, wait);
 });
 
-// Aggiornamenti automatici della PWA: appena esce una versione nuova la app si ricarica da sola,
-// e controlla aggiornamenti ogni 30 minuti (utile con l'app installata e lasciata aperta).
-registerSW({
+// Aggiornamenti automatici della PWA: controllo ogni 30 minuti (app installata e lasciata aperta).
+// La versione nuova si attiva quando la pagina non è in primo piano (o subito se lo è già),
+// così un GM non perde una formazione non salvata per un ricaricamento a metà modifica.
+const updateSW = registerSW({
   immediate: true,
+  onNeedRefresh() {
+    const apply = () => updateSW(true);
+    if (document.visibilityState === 'hidden') apply();
+    else document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') apply(); }, { once: true });
+  },
   onRegisteredSW(_url, reg) {
     if (reg) setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
   },

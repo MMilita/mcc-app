@@ -4,6 +4,7 @@ import { capSummary, CAP, APRON, salaryOf, keyOf, contractKind, CONTRACT_KINDS }
 import { ContractLegend, FranchiseLogo, RoleTag } from '../components/ui';
 import TeamMatches from '../components/TeamMatches';
 import UpdatesToast from '../components/UpdatesToast';
+import { matchdayState } from '../lib/timing';
 
 export function CapCard({ franchise }) {
   const c = capSummary(franchise);
@@ -31,7 +32,7 @@ export function CapCard({ franchise }) {
 }
 
 export default function Home() {
-  const { profile, franchiseById, standings, config, playerByKey, user } = useData();
+  const { profile, franchiseById, standings, config, playerByKey, user, live } = useData();
   const f = franchiseById[profile?.franchiseId];
   if (!f) {
     return (
@@ -46,6 +47,7 @@ export default function Home() {
   const row = standings?.rows?.[idx];
   const match = (standings?.liveMatchday || []).find((m) => m.home === f.name || m.away === f.name);
   const roster = (f.roster || []).filter((p) => salaryOf(p) > 0);
+  const md = matchdayState(live?.schedule);
   return (
     <div className="grid">
       <UpdatesToast />
@@ -56,7 +58,7 @@ export default function Home() {
           <div className="kpi"><small>Record</small><b>{row ? `${row.w}-${row.l}` : '–'}</b></div>
           <div className="kpi"><small>FPT tot</small><b>{row ? fmt(row.fpt, 0) : '–'}</b></div>
         </div>
-        <div className="status-bar"><span>G{config.matchday || '–'} · T {config.round || '–'}</span><span className="badge-open">SOST. APERTE</span></div>
+        <div className="status-bar"><span>G{live?.matchday?.number || config.matchday || '–'} · T {md.round || '–'}/{md.total || '–'}</span><span className={md.open ? 'badge-open' : 'badge-closed'}>{md.label.toUpperCase()}</span></div>
         <Link to="/app/formazione" className="btn" style={{ width: '100%', marginTop: 12 }}>Gestisci formazione</Link>
       </section>
 

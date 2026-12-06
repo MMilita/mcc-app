@@ -6,16 +6,19 @@ import { db } from '../firebase';
 export { normTeam } from './names';
 import { normTeam } from './names';
 
-let cache = null; // una sola lettura per sessione (65 documenti)
+// una lettura ogni 30 minuti al massimo (≈65 documenti): l'app installata resta aperta anche per giorni
+const TTL = 30 * 60 * 1000;
+let cache = null; let cachedAt = 0;
+const fresh = () => cache && Date.now() - cachedAt < TTL;
 export function useH2H() {
-  const [state, setState] = useState(cache || { loading: true, matchdays: [], meta: null });
+  const [state, setState] = useState(fresh() ? cache : { loading: true, matchdays: [], meta: null });
   useEffect(() => {
-    if (cache) return undefined;
+    if (fresh()) { setState(cache); return undefined; }
     let alive = true;
     // modalità test E2E (solo `vite dev`): dati da e2e/h2h.json, esclusi dalla build
     if (import.meta.env.DEV && (() => { try { return localStorage.getItem('mcc-e2e') === '1'; } catch { return false; } })()) {
       import('../../e2e/h2h.json').then((m) => {
-        const d = m.default; cache = { loading: false, matchdays: d.matchdays, meta: d.meta, standings: d.standings };
+        const d = m.default; cache = { loading: false, matchdays: d.matchdays, meta: d.meta, standings: d.standings }; cachedAt = Date.now();
         if (alive) setState(cache);
       }).catch((error) => alive && setState({ loading: false, matchdays: [], meta: null, error }));
       return () => { alive = false; };
@@ -28,7 +31,7 @@ export function useH2H() {
         else if (d.id === 'standings') standings = d.data();
       });
       matchdays.sort((a, b) => a.number - b.number);
-      cache = { loading: false, matchdays, meta, standings };
+      cache = { loading: false, matchdays, meta, standings }; cachedAt = Date.now();
       if (alive) setState(cache);
     }).catch((error) => alive && setState({ loading: false, matchdays: [], meta: null, error }));
     return () => { alive = false; };

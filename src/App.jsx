@@ -1,18 +1,23 @@
-import { Navigate, NavLink, Outlet, Route, Routes, Link, useLocation } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { Navigate, NavLink, Outlet, Route, Routes, Link, useLocation, useParams } from 'react-router-dom';
 import { useData } from './lib/data';
 import { FranchiseLogo, Icon, Spinner } from './components/ui';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Home from './pages/Home';
-import Lineup from './pages/Lineup';
 import Players from './pages/Players';
 import League from './pages/League';
 import Franchise from './pages/Franchise';
 import More from './pages/More';
-import Admin from './pages/Admin';
 import Install from './pages/Install';
 import Rules from './pages/Rules';
 import History from './pages/History';
+
+// pagine pesanti caricate solo quando servono (la landing pubblica non le scarica)
+const Lineup = lazy(() => import('./pages/Lineup'));
+const Admin = lazy(() => import('./pages/Admin'));
+// cambiando franchigia la formazione riparte da zero (niente stato della squadra precedente)
+function LineupFor() { const { fid } = useParams(); return <Lineup key={fid} />; }
 
 const NAV = [
   { to: '/app', label: 'Home', icon: Icon.home, end: true },
@@ -53,7 +58,7 @@ function Shell() {
             {user?.photoURL ? <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="avatar" />}
           </div>
         </header>
-        <main className="main"><div key={loc.pathname} className="page-in"><Outlet /></div></main>
+        <main className="main"><div key={loc.pathname} className="page-in"><Suspense fallback={<Spinner />}><Outlet /></Suspense></div></main>
       </div>
       <nav className="bottom-nav" aria-label="Navigazione principale">
         {NAV.map(({ to, label, icon: I, end }) => (
@@ -65,8 +70,8 @@ function Shell() {
 }
 
 function RequireAdmin({ children }) {
-  const { isAdmin, user } = useData();
-  if (user === undefined) return <Spinner />;
+  const { isAdmin, user, adminsLoading } = useData();
+  if (user === undefined || (user && adminsLoading)) return <Spinner />;
   if (!isAdmin) return <div className="wrap section"><h2>Accesso riservato</h2><p className="muted">Quest'area è solo per il Commissioner.</p><Link className="btn" to="/app">Torna all'app</Link></div>;
   return children;
 }
@@ -82,7 +87,7 @@ export default function App() {
       <Route path="/app" element={<RequireAuth><Shell /></RequireAuth>}>
         <Route index element={<Home />} />
         <Route path="formazione" element={<Lineup />} />
-        <Route path="formazione/:fid" element={<Lineup />} />
+        <Route path="formazione/:fid" element={<LineupFor />} />
         <Route path="giocatori" element={<Players />} />
         <Route path="lega" element={<League />} />
         <Route path="franchigia/:fid" element={<Franchise />} />

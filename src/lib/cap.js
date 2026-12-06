@@ -3,7 +3,8 @@ export const SEASON_KEY = '2026/2027';
 export const CAP = 120;
 export const APRON = 150;
 export const FLOOR = 96;
-const PREV = { '2025/2026': '2024/2025', '2024/2025': '2023/2024', '2026/2027': '2025/2026', '2027/2028': '2026/2027', '2028/2029': '2027/2028', '2029/2030': '2028/2029' };
+// stagione precedente: '2027/2028' → '2026/2027' (vale per qualsiasi anno)
+const seasonBefore = (s) => { const y = +String(s).slice(0, 4); return `${y - 1}/${y}`; };
 
 const r1 = (x) => Math.round(x * 10) / 10;
 // taglio: pesa il 50% dello stipendio, arrotondato per difetto alla prima cifra decimale
@@ -66,11 +67,11 @@ export function capSummary(franchise, season = SEASON_KEY) {
   const counted = draftFloor != null ? Math.max(raw, draftFloor) : raw;
   const over = r1(Math.max(0, counted - CAP));
   // luxury tax: 1 € per milione oltre il cap, 2 € se sforato anche la stagione precedente
-  const prevSeason = PREV[season];
+  const prevSeason = seasonBefore(season);
   const prevTotal = prevSeason ? (franchise?.capTotals?.[prevSeason] ?? null) : null;
   const secondYear = prevTotal != null && prevTotal > CAP;
   const taxRate = secondYear ? 2 : 1;
-  const prev2 = prevSeason ? PREV[prevSeason] : null;
+  const prev2 = seasonBefore(prevSeason);
   const prev2Total = prev2 ? (franchise?.capTotals?.[prev2] ?? null) : null;
   const thirdYearRisk = secondYear && prev2Total != null && prev2Total > CAP; // vietato il 3° anno consecutivo (art. 3.1)
   return {

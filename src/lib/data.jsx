@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
 import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../firebase';
 import { keyOf } from './cap';
+import { normTeam } from './names';
 
 const DataCtx = createContext(null);
 
@@ -64,31 +65,41 @@ export function DataProvider({ children }) {
   const records = useLive(useMemo(() => doc(db, 'league', 'records'), []));
   const live = useLive(useMemo(() => doc(db, 'league', 'live'), []));
   const h2hPublic = useLive(useMemo(() => doc(db, 'league', 'h2h_public'), []));
-  const playersCol = useLive(useMemo(() => collection(db, 'players'), []));
+  // giocatori (≈500, a blocchi): solo per chi è entrato, la landing pubblica non li usa
+  const playersCol = useLive(useMemo(() => (user ? collection(db, 'players') : null), [user]));
+  // ritorno dal login con redirect (app installata su iPhone): gli errori finiscono in console invece di sparire
+  useEffect(() => { if (!e2e) getRedirectResult(auth).catch((e) => console.warn('Login:', e?.code || e)); }, [e2e]);
 
   const value = useMemo(() => {
-    const chunks = (playersCol.data || []).filter((d) => d.id.startsWith('chunk_'));
-    const players = chunks.flatMap((c) => c.players || []);
     const playersMeta = (playersCol.data || []).find((d) => d.id === 'meta');
+    // solo i blocchi dell'ultimo sync (se i giocatori calano, un vecchio chunk_N può restare in Firestore)
+    const chunks = (playersCol.data || []).filter((d) => d.id.startsWith('chunk_') && (!playersMeta?.chunks || +d.id.slice(6) < playersMeta.chunks));
+    const players = chunks.flatMap((c) => c.players || []);
     const fr = (franchises.data || []).slice().sort((a, b) => a.name.localeCompare(b.name));
     // proprietario di ogni giocatore (contratti attivi)
     const owners = {};
     fr.forEach((f) => (f.roster || []).forEach((p) => { owners[keyOf(p.name)] = f.id; }));
     const byKey = {};
     players.forEach((p) => { byKey[keyOf(p.name)] = p; });
+    const byTeam = Object.fromEntries(fr.map((f) => [normTeam(f.name), f]));
+    // i nomi Dunkest hanno a volte emoji o grafie diverse: si confrontano normalizzati
+    const franchiseByName = (name) => byTeam[normTeam(name || '')] || null;
+    const teamName = (name) => franchiseByName(name)?.name || name;
     const isAdmin = !!(user && (admins.data?.emails?.includes(user.email) || (e2e && localStorage.getItem('mcc-e2e-admin') === '1')));
     return {
       user,
       profile,
       isAdmin,
+      adminsLoading: !!user && !e2e && admins.loading,
       myFranchiseId: profile?.franchiseId || null,
       config: config.data || {},
       franchises: fr,
       franchiseById: Object.fromEntries(fr.map((f) => [f.id, f])),
+      franchiseByName,
       standings: h2hPublic.data?.standings?.length ? {
         season: standings.data?.season || '2026/27', source: 'Dunkest · aggiornata in automatico', matchday: h2hPublic.data.matchday,
-        rows: h2hPublic.data.standings.map((r) => ({ ...r, team: (standings.data?.rows || []).find((x) => x.team.toLowerCase().replace(/[^a-z]/g, '') === r.team.toLowerCase().replace(/[^a-z]/g, ''))?.team || r.team })),
-        liveMatchday: (h2hPublic.data.current || []).map((m) => ({ home: m.home, hs: m.hs ?? 0, away: m.away, as: m.as ?? 0 })),
+        rows: h2hPublic.data.standings.map((r) => ({ ...r, team: teamName(r.team) })),
+        liveMatchday: (h2hPublic.data.current || []).map((m) => ({ home: teamName(m.home), hs: m.hs ?? 0, away: teamName(m.away), as: m.as ?? 0 })),
       } : standings.data,
       records: records.data ? unpackRows(records.data) : records.data,
       live: live.data,

@@ -15,7 +15,7 @@ const FIELD_LABEL = {
 const IN_PDK = new Set(['pdk', 'pts', 'oreb', 'dreb', 'reb', 'ast', 'stl', 'blk', 'blka', 'fgm', 'fga', 'tpm', 'ftm', 'fta', 'tov', 'starter']);
 
 const pct = (ok, n) => (n ? (ok / n) * 100 : null);
-const fmtPct = (v, d = 1) => (v == null ? '–' : `${v.toFixed(d).replace('.', ',')}%`);
+const fmtPct = (v, d = 1) => (v == null || !Number.isFinite(v) ? '–' : `${v.toFixed(d).replace('.', ',')}%`);
 const level = (v) => (v == null ? '' : v >= 99 ? 'ok' : v >= 95 ? 'warn' : 'bad');
 const LEVEL_TXT = { ok: '✓ in linea', warn: '△ da tenere d\'occhio', bad: '✕ divergente' };
 
@@ -191,14 +191,14 @@ export default function MccEngine() {
   const dayDoc = useMcc(day ? `day_${day}` : null);
 
   const days = useMemo(() => Object.entries(meta?.days || {}).sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, x]) => ({ date, v: pct(x.values.ok, x.values.n), pdk: pct(x.pdk?.ok, x.pdk?.n), games: x.games, onlyDk: x.onlyDk, onlyOurs: x.onlyOurs })), [meta]);
+    .map(([date, x]) => ({ date, v: pct(x.values?.ok, x.values?.n), pdk: pct(x.pdk?.ok, x.pdk?.n), games: x.games, onlyDk: x.onlyDk, onlyOurs: x.onlyOurs })), [meta]);
   const mds = useMemo(() => Object.entries(meta?.mds || {}).map(([n, s]) => ({ ...s, players: s.n, n: Number(n) })).sort((a, b) => b.n - a.n), [meta]);
 
   if (meta === undefined) return <Spinner />;
   if (!meta) return <div className="card pad"><h3>Motore MCC</h3><p className="muted">Il motore non ha ancora girato. Avvialo da GitHub → Actions → "MCC stats" → Run workflow.</p></div>;
 
   const pdkAll = Object.values(meta.days || {}).reduce((a, x) => ({ ok: a.ok + (x.pdk?.ok || 0), n: a.n + (x.pdk?.n || 0) }), { ok: 0, n: 0 });
-  const valAll = Object.values(meta.days || {}).reduce((a, x) => ({ ok: a.ok + x.values.ok, n: a.n + x.values.n }), { ok: 0, n: 0 });
+  const valAll = Object.values(meta.days || {}).reduce((a, x) => ({ ok: a.ok + (x.values?.ok || 0), n: a.n + (x.values?.n || 0) }), { ok: 0, n: 0 });
   const plusAll = mds.reduce((a, x) => ({ ok: a.ok + (x.plusOk || 0), n: a.n + (x.plusN || 0) }), { ok: 0, n: 0 });
   const live = mds.filter((m) => m.mode === 'live');
   const lastLive = live[0];
@@ -268,7 +268,7 @@ export default function MccEngine() {
                 <td className="num">{fmtPct(pct(m.fptOk, m.fptN))} <span className="small muted">{m.fptOk}/{m.fptN}</span></td>
                 <td className="num">{fmtPct(pct(m.plusOk, m.plusN))} <span className="small muted">{m.plusOk}/{m.plusN}</span></td>
                 <td className="num">{m.mode === 'live' ? <>{fmtPct(pct(m.crOk, m.crN))} <span className="small muted">max {m.crMax}</span></> : '–'}</td>
-                <td className="num">{m.dnp ? <>{fmtPct(pct(m.noFreezeOk ?? m.dnp - m.dkFrozen, m.dnp))} <span className="small muted">{m.dkFrozen} congelati</span></> : '–'}</td>
+                <td className="num">{m.dnp ? <>{fmtPct(pct(m.noFreezeOk ?? m.dnp - (m.dkFrozen || 0), m.dnp))} <span className="small muted">{m.dkFrozen} congelati</span></> : '–'}</td>
                 <td><button type="button" className="tab" onClick={() => setMd(md === m.n ? null : m.n)}>{md === m.n ? 'Chiudi' : 'Dettaglio'}</button></td>
               </tr>
             ))}</tbody>

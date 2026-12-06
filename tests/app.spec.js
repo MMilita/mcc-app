@@ -18,7 +18,7 @@ test.describe('App GM (modalità E2E)', () => {
     await expect(page.locator('.team-hero h2')).toHaveText('Capecelatro Red Lights');
     await expect(page.locator('.team-hero .flogo')).toBeVisible();
     await expect(page.getByText('Salary cap 26/27')).toBeVisible();
-    await expect(page.getByText('120,9').first()).toBeVisible();
+    await expect(page.locator('.card').filter({ hasText: 'Salary cap 26/27' }).locator('.display.num')).toHaveText(/^\d{2,3},\d$/);
     await expect(page.locator('table tbody tr').filter({ hasText: 'Rudy Gobert' })).toBeVisible();
     // navigazione: barra in basso su telefono, laterale su desktop
     if (isMobile(ti)) await expect(page.locator('.bottom-nav')).toBeVisible();
@@ -128,12 +128,15 @@ test.describe('App GM (modalità E2E)', () => {
     await page.goto('/app/giocatori');
     await expect(page.locator('.prow').first()).toBeVisible();
     await page.getByRole('button', { name: 'C', exact: true }).click();
-    await page.getByPlaceholder(/Cerca giocatore/).fill('Missi');
-    await expect(page.locator('.prow')).toHaveCount(1);
-    await page.locator('.prow').first().click();
+    // primo centro libero (i dati sono live: niente nomi fissi)
+    const row0 = page.locator('.prow').first();
+    await expect(row0).toBeVisible();
+    const first = (await row0.locator('.nm span').last().textContent()).trim();
+    await page.getByPlaceholder(/Cerca giocatore/).fill(first);
+    await expect(page.locator('.prow .nm span').filter({ hasText: first }).first()).toBeVisible();
+    await page.locator('.prow').filter({ has: page.locator('.nm span', { hasText: first }) }).first().click();
     const sheet = page.locator('.sheet');
-    await expect(sheet).toContainText('Missi');
-    await expect(sheet).toContainText('Capecelatro Red Lights interessati a Yves Missi NOP C');
+    await expect(sheet).toContainText(new RegExp(`Capecelatro Red Lights interessati a ${first} .* C `, 'i'));
     await expect(sheet).toContainText('Prossime partite');
     await expect(sheet.locator('.pd-chart svg')).toBeVisible();
     await snap(page, ti, 'giocatori-scheda');
@@ -146,7 +149,7 @@ test.describe('App GM (modalità E2E)', () => {
     await page.goto('/app/lega');
     await expect(page.locator('tbody tr')).toHaveCount(16);
     await page.getByRole('button', { name: 'Salary cap' }).click();
-    await expect(page.locator('tbody tr').filter({ hasText: 'Capecelatro' })).toContainText('120,9');
+    await expect(page.locator('tbody tr').filter({ hasText: 'Capecelatro' })).toContainText(/\d{2,3},\d/);
     await page.getByRole('button', { name: 'Premi' }).click();
     await expect(page.locator('tbody tr').first()).toBeVisible();
     await page.getByRole('button', { name: 'Record' }).click();
@@ -228,7 +231,7 @@ test.describe('App GM (modalità E2E)', () => {
     await page.getByLabel('Franchigia').selectOption('capecelatro-red-lights');
     const row = page.locator('tr').filter({ hasText: 'Nikola Vucevic' });
     await row.getByRole('button', { name: 'Elimina' }).click();
-    await expect(page.getByText(/Eliminare Nikola Vucevic dalla rosa/)).toBeVisible();
+    await expect(page.getByText(/Eliminare Nikola Vucevic\? Esce dalla rosa/)).toBeVisible();
     await page.getByRole('button', { name: 'Annulla' }).click();
     await expect(page.getByText(/Eliminare Nikola Vucevic/)).toHaveCount(0);
     await row.getByRole('button', { name: 'Injury List' }).click();

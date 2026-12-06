@@ -9,9 +9,9 @@ const SEASONS = ['2025/2026', '2026/2027', '2027/2028', '2028/2029', '2029/2030'
 
 export default function Franchise() {
   const { fid } = useParams();
-  const { franchiseById, playerByKey, config } = useData();
+  const { franchiseById, playerByKey, config, loading } = useData();
   const f = franchiseById[fid];
-  if (!f) return <Spinner />;
+  if (!f) return loading ? <Spinner /> : <div className="card pad"><h3>Franchigia non trovata</h3><p className="muted">Il link potrebbe essere vecchio.</p><Link className="btn" to="/app/lega">Vai alla lega</Link></div>;
   const cols = franchiseColors(f.colors);
   const showGM = config.showGM !== false;
   const order = { G: 0, A: 1, C: 2, '?': 3 };

@@ -90,7 +90,9 @@ function compareTables(ours, dk, state, label) {
 }
 
 // ---------- stato ----------
-async function load(path) { return DRY ? null : getDocData(`${C}/${path}`).catch(() => null); }
+// getDocData restituisce già null se il documento non esiste: qualsiasi altro errore fa fallire il job
+// (prima un 429 veniva preso per "documento vuoto" e i log venivano sovrascritti)
+async function load(path) { return DRY ? null : getDocData(`${C}/${path}`); }
 const state = (await load('state')) || { players: {}, map: {}, pending: {}, doneDates: [], doneMds: [], startMd: null, seededAt: null };
 state.players ||= {}; state.map ||= {}; state.pending ||= {}; state.doneDates ||= []; state.doneMds ||= [];
 if (REPROCESS_FROM) {
@@ -194,13 +196,13 @@ function dunkestDay(date) {
   const p = new URLSearchParams({ season_id: '29', mode: 'nba', stats_type: 'tot', date_from: date, date_to: date, player_search: '', min_cr: '0', max_cr: '100', sort_by: 'pdk', sort_order: 'desc' });
   for (let t = 1; t <= 30; t++) p.append('teams[]', String(t));
   for (const x of [1, 2, 3]) p.append('positions[]', x);
-  return fetch(`https://www.dunkest.com/api/stats/table?${p}`, { headers: { 'User-Agent': 'mcc-fantanba-sync/1.2' } }).then((r) => r.json());
+  return fetch(`https://www.dunkest.com/api/stats/table?${p}`, { headers: { 'User-Agent': 'mcc-fantanba-sync/1.2' } }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
 }
 
 const newDates = [];
 for (let d = SEASON_START; d <= lastDate; d = addDays(d, 1)) if (byDate[d] && !state.doneDates.includes(d)) newDates.push(d);
 for (const date of newDates) {
-  const games = byDate[date].filter((g) => g.gameStatus === 3 || true);
+  const games = byDate[date];
   const dayRows = {}; let finals = 0;
   for (const g of games) {
     const b = await box(g.gameId).catch((e) => { warnings.push(`${date} ${g.gameId}: ${e.message}`); return null; });
@@ -209,23 +211,23 @@ for (const date of newDates) {
     finals++;
     for (const [team, t] of Object.entries(b.teams)) {
       for (const pl of t.players) {
-        const s = seePlayer(pl, team);
+        seePlayer(pl, team);
         if (!pl.played) { ((state.absent ||= {})[g.gameId] ||= {})[pl.id] = pl.notPlayingReason || pl.status || 'DNP'; continue; }
         const stats = { ...pl, starter: pl.starter };
         const log = { date, gameId: g.gameId, team, opp: t.opp, home: t.home, win: t.win, starter: pl.starter, secs: secsOf(pl.min), ...Object.fromEntries(['pts', 'oreb', 'dreb', 'ast', 'stl', 'blk', 'blka', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'tov', 'pf', 'fd', 'pm'].map((k) => [k, pl[k]])), pdk: pdk(stats, t.win) };
         const id = String(pl.id);
         logs[id] = (logs[id] || []).filter((x) => x.gameId !== g.gameId).concat(log).sort((a, b2) => a.date.localeCompare(b2.date));
         (dayRows[id] ||= []).push(log);
-        void s;
       }
     }
   }
   const ours = Object.fromEntries(Object.entries(dayRows).map(([id, gs]) => [id, aggregate(gs, 'tot')]));
-  const dk = await dunkestDay(date).catch(() => []);
+  let dkOk = true;
+  const dk = await dunkestDay(date).catch((e) => { dkOk = false; warnings.push(`${date} tabella Dunkest: ${e.message}`); return []; });
   const cmp = compareTables(ours, dk, state, date);
   put(`day_${date}`, { date, games: games.length, finals, ourPlayers: Object.keys(ours).length, dkPlayers: dk.length, ...cmp, updatedAt: new Date() });
   meta.days[date] = { values: cmp.values, players: cmp.players, pdk: cmp.fields.pdk, onlyDk: cmp.onlyDk.length, onlyOurs: cmp.onlyOurs.length, games: games.length };
-  if (finals === games.length) state.doneDates.push(date);
+  if (finals === games.length && dkOk) state.doneDates.push(date); // senza tabella Dunkest si riprova al prossimo giro
   console.log(`${date}: ${finals}/${games.length} partite, ${Object.keys(ours).length} giocatori · valori uguali ${cmp.values.ok}/${cmp.values.n} · PDK ${cmp.fields.pdk.ok}/${cmp.fields.pdk.n}`);
 }
 

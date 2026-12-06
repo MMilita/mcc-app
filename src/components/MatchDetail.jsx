@@ -1,7 +1,7 @@
 // Dettaglio partita testa a testa (come "Dettaglio Partita" di Dunkest): formazioni affiancate con i punti.
 import { useData, fmt } from '../lib/data';
 import { keyOf } from '../lib/cap';
-import { ROLE, normTeam } from '../lib/h2h';
+import { ROLE } from '../lib/h2h';
 import { FranchiseLogo, Icon, Sheet } from './ui';
 
 function Row({ l, r, byKey, weight }) {
@@ -45,9 +45,9 @@ function Group({ title, home = [], away = [], byKey, weight }) {
 }
 
 export default function MatchDetail({ detail, matchday, onClose }) {
-  const { franchises, playerByKey } = useData();
+  const { franchiseByName, playerByKey } = useData();
   if (!detail) return null;
-  const f = (name) => franchises.find((x) => normTeam(x.name) === normTeam(name));
+  const f = franchiseByName;
   const H = detail.home_team; const A = detail.away_team;
   const win = detail.winner_id === H?.id ? 'h' : detail.winner_id === A?.id ? 'a' : null;
   return (

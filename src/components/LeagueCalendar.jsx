@@ -1,22 +1,23 @@
 // Calendario della lega per giornata (come la scheda "Partite" del torneo Dunkest)
 import { useEffect, useState } from 'react';
 import { useData, fmt } from '../lib/data';
-import { normTeam, useH2H } from '../lib/h2h';
+import { useH2H } from '../lib/h2h';
 import { FranchiseLogo, Spinner } from './ui';
 import MatchDetail from './MatchDetail';
 
 export default function LeagueCalendar() {
-  const { franchises, live } = useData();
+  const { franchiseByName, live } = useData();
   const { loading, matchdays, meta } = useH2H();
   const current = meta?.currentMatchday || live?.matchday?.number || 1;
   const [md, setMd] = useState(null);
   const [open, setOpen] = useState(null);
-  useEffect(() => { if (md == null && current) setMd(current); }, [current, md]);
+  // si sceglie la giornata solo a dati caricati (prima meta non c'è e si restava sulla giornata sbagliata)
+  useEffect(() => { if (!loading && md == null && current) setMd(current); }, [loading, current, md]);
   if (loading) return <Spinner />;
   const list = matchdays.filter((m) => (m.matches || []).length);
   const cur = list.find((m) => m.number === md) || list[0];
   if (!cur) return <p className="muted">Calendario non ancora disponibile.</p>;
-  const f = (n) => franchises.find((x) => normTeam(x.name) === normTeam(n));
+  const f = franchiseByName;
   const idx = list.indexOf(cur);
   return (
     <div className="grid" style={{ gap: 12 }}>

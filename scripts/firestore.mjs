@@ -16,6 +16,7 @@ export function toValue(v) {
   if (v === null || v === undefined) return { nullValue: null };
   if (Array.isArray(v)) return { arrayValue: { values: v.map(toValue) } };
   if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number' && !Number.isFinite(v)) return { nullValue: null }; // NaN/Infinity
   if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (v instanceof Date) return { timestampValue: v.toISOString() };
   if (typeof v === 'object') return { mapValue: { fields: toFields(v) } };
@@ -49,10 +50,10 @@ export async function commit(docs) {
         method: 'POST',
         headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json', 'x-goog-user-project': PROJECT },
         body: JSON.stringify({ writes: batch }),
-      });
+      }).catch((e) => ({ ok: false, status: 0, text: async () => e.message })); // errore di rete: si riprova
       if (res.ok) break;
       const body = await res.text();
-      if ((res.status === 429 || res.status === 503) && attempt < 7) { await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt)); continue; }
+      if ([0, 429, 500, 502, 503, 504].includes(res.status) && attempt < 7) { await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt)); continue; }
       throw new Error(`Firestore commit ${res.status}: ${body}`);
     }
     if (batches.length > 1) await new Promise((r) => setTimeout(r, 300));
@@ -86,13 +87,29 @@ const decode = (v) => {
 export async function listDocs(path) {
   const t = token(); const out = []; let pageToken = '';
   do {
-    const res = await fetch(`${BASE}/${path}?pageSize=300${pageToken ? `&pageToken=${pageToken}` : ''}`, { headers: { Authorization: `Bearer ${t}`, 'x-goog-user-project': PROJECT } });
+    const res = await fetch(`${BASE}/${path}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { headers: { Authorization: `Bearer ${t}`, 'x-goog-user-project': PROJECT } });
     if (!res.ok) throw new Error(`Firestore list ${path} ${res.status}: ${await res.text()}`);
     const j = await res.json();
     for (const d of j.documents || []) out.push({ id: d.name.split('/').pop(), ...Object.fromEntries(Object.entries(d.fields || {}).map(([k, x]) => [k, decode(x)])) });
     pageToken = j.nextPageToken || '';
   } while (pageToken);
   return out;
+}
+
+// query su una collezione (anche sotto-collezione: parent = 'lineups/<id>') -> [{ id, ...campi }]
+// where: [campo, op, valore] con op REST (GREATER_THAN_OR_EQUAL, LESS_THAN, …); order: [campo, 'ASCENDING'|'DESCENDING']
+export async function runQuery(parent, collectionId, { where, order, limit } = {}) {
+  const q = { from: [{ collectionId }] };
+  if (where) q.where = { fieldFilter: { field: { fieldPath: where[0] }, op: where[1], value: toValue(where[2]) } };
+  if (order) q.orderBy = [{ field: { fieldPath: order[0] }, direction: order[1] }];
+  if (limit) q.limit = limit;
+  const res = await fetch(`${BASE}/${parent}:runQuery`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json', 'x-goog-user-project': PROJECT },
+    body: JSON.stringify({ structuredQuery: q }),
+  });
+  if (!res.ok) throw new Error(`Firestore query ${parent}/${collectionId} ${res.status}: ${await res.text()}`);
+  return (await res.json()).filter((r) => r.document).map(({ document: d }) => ({ id: d.name.split('/').pop(), ...Object.fromEntries(Object.entries(d.fields || {}).map(([k, x]) => [k, decode(x)])) }));
 }
 
 // legge un documento -> oggetto semplice (null se non esiste)

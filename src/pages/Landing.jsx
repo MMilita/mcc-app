@@ -1,41 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { IstHome, istActive, useTournamentsConfig } from '../components/Tournaments';
+import { istGroupMds } from '../lib/tournaments';
+import { AWARD_NAMES, awardsTable, parsePalmares, trophies } from '../lib/awards';
 import { Link } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
 import { FranchiseLogo, Spinner, ZoneBadge } from '../components/ui';
 import { countdown, fmtDay, fmtTime, matchdayState } from '../lib/timing';
 
-const AWARD_NAMES = { MVP: 'MVP', DPY: 'Difensore dell\'anno', ROY: 'Rookie dell\'anno', '6MY': 'Sesto uomo', MIP: 'Most Improved', CPY: 'Clutch Player', COY: 'Coach dell\'anno' };
-
-export function awardsTable(franchises) {
-  const rows = [];
-  franchises.forEach((f) => Object.entries(f.awards || {}).forEach(([award, list]) => list.forEach((s) => {
-    const m = String(s).match(/^(.*?)\s*\(([^)]+)\)\s*$/);
-    const player = m ? m[1] : s;
-    const years = m ? m[2].split(',').map((y) => y.trim()) : [''];
-    years.forEach((year) => rows.push({ award, player, year, team: f.name, fid: f.id }));
-  })));
-  return rows.sort((a, b) => b.year.localeCompare(a.year) || a.award.localeCompare(b.award));
-}
-
-function parsePalmares(franchises) {
-  const out = { 'Titolo MCC': [], 'Regular Season': [], 'In-Season Tournament': [], Playout: [] };
-  franchises.forEach((f) => (f.palmares || []).forEach((p) => {
-    const m = p.match(/^\d+\s+(.*?)\s*\(([^)]+)\)/);
-    if (!m) return;
-    const key = Object.keys(out).find((k) => m[1].startsWith(k));
-    if (key) m[2].split(',').forEach((y) => out[key].push({ year: y.trim(), team: f.name, f }));
-  }));
-  Object.values(out).forEach((l) => l.sort((a, b) => b.year.localeCompare(a.year)));
-  return out;
-}
-
-const trophies = (f) => {
-  const get = (k) => (f.palmares || []).filter((p) => p.includes(k)).reduce((s, p) => s + (parseInt(p, 10) || 0), 0);
-  return { titoli: get('Titolo MCC'), rs: get('Regular Season'), ist: get('In-Season'), po: get('Playout') };
-};
+const istGroupRange = (ist) => { const m = istGroupMds(ist); return `${m[0]}–${m[m.length - 1]} gironi`; };
 
 const SECTIONS = [['classifica', 'Classifica'], ['franchigie', 'Franchigie'], ['albo', "Albo d'oro"], ['premi', 'Premi'], ['record', 'Record']];
-const SHORT = { classifica: 'Classifica', franchigie: 'Squadre', albo: 'Albo', premi: 'Premi', record: 'Record' };
+const SHORT = { classifica: 'Classifica', 'in-season': 'IST', franchigie: 'Squadre', albo: 'Albo', premi: 'Premi', record: 'Record' };
+// con l'In-Season attivo la sua sezione entra nel menu subito dopo la classifica
+const withIst = (on) => (on ? [SECTIONS[0], ['in-season', 'In-Season'], ...SECTIONS.slice(1)] : SECTIONS);
 const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
 // scorrimento con accelerazione/frenata, durata in base alla distanza, offset per la barra fissa
@@ -58,19 +35,20 @@ function smoothScrollTo(id) {
     if (t < 1) requestAnimationFrame(step); else flash();
   };
   requestAnimationFrame(step);
-  history.replaceState(null, '', `#${id}`);
+  history.replaceState(window.history.state, '', `#${id}`); // conserva lo stato di React Router
 }
 
-function useScrollSpy() {
+// sezione attiva nel menu + barra di avanzamento (aggiornata via ref: niente render della pagina a ogni scroll)
+function useScrollSpy(sections) {
   const [active, setActive] = useState(null);
-  const [progress, setProgress] = useState(0);
+  const progressRef = useRef(null);
   useEffect(() => {
     const onScroll = () => {
       const h = document.documentElement;
-      setProgress(Math.min(1, h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)));
+      if (progressRef.current) progressRef.current.style.transform = `scaleX(${Math.min(1, h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight))})`;
       const line = (document.querySelector('.lp-head')?.offsetHeight || 64) + 40;
       let cur = null;
-      for (const [id] of SECTIONS) {
+      for (const [id] of sections) {
         const el = document.getElementById(id);
         if (el && el.getBoundingClientRect().top <= line) cur = id;
       }
@@ -80,17 +58,17 @@ function useScrollSpy() {
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
     return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); };
-  }, []);
-  return { active, progress };
+  }, [sections]);
+  return { active, progressRef };
 }
 
-function NavLinks({ active, className }) {
+function NavLinks({ active, className, sections }) {
   const ref = useRef(null);
   // tiene visibile la voce attiva nella riga scorrevole su telefono
   useEffect(() => { ref.current?.querySelector('.on')?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' }); }, [active]);
   return (
     <div className={className} ref={ref}>
-      {SECTIONS.map(([id, label]) => (
+      {sections.map(([id, label]) => (
         <a key={id} href={`#${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined}
           onClick={(e) => { e.preventDefault(); smoothScrollTo(id); }}>
           <span className="full">{label}</span><span className="short" aria-hidden="true">{SHORT[id]}</span>
@@ -106,22 +84,61 @@ function useNow() {
   return now;
 }
 
+// Tabellone stile "prossime partenze" di tram e metrò: l'unica parte che si aggiorna ogni secondo
+function LiveBoard({ live, standings, byName }) {
+  const now = useNow();
+  const md = matchdayState(live?.schedule, now);
+  return (
+    <section className="board" aria-label={`Giornata ${live?.matchday?.number || standings?.matchday}`}>
+      <div className="board-head">
+        <span>Giornata {live?.matchday?.number || standings?.matchday}</span>
+        <span>Turno {md.round}/{md.total || live?.matchday?.numRounds || '–'}</span>
+        <span className={`board-status ${md.open ? 'on' : 'off'}`}>{md.label}</span>
+      </div>
+      {md.countdownTo && (
+        <div className="board-count"><small>prossimo turno tra</small><b className="led">{countdown(md.countdownTo, now)}</b></div>
+      )}
+      <div className="board-rows">
+        {(standings?.liveMatchday || []).map((m) => {
+          const h = byName[m.home]; const a = byName[m.away];
+          return (
+            <div key={m.home} className="board-row" aria-label={`${m.home} ${fmt(m.hs, 1)}, ${m.away} ${fmt(m.as, 1)}`}>
+              <span className="bteam" title={m.home}><FranchiseLogo f={h} size={26} /><span>{m.home}</span></span>
+              <b className={`led ${m.hs > m.as ? 'win' : ''}`}>{fmt(m.hs, 1)}</b>
+              <i className="dash" aria-hidden="true">–</i>
+              <b className={`led ${m.as > m.hs ? 'win' : ''}`}>{fmt(m.as, 1)}</b>
+              <span className="bteam right" title={m.away}><span>{m.away}</span><FranchiseLogo f={a} size={26} /></span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default function Landing() {
-  const { franchises, standings, records, config, loading, user, live } = useData();
+  const { franchises, standings, records, config, loading, user, live, h2hPublic } = useData();
+  const tcfg = useTournamentsConfig();
+  const [allAwards, setAllAwards] = useState(false);
   const [recTab, setRecTab] = useState('regularSeason');
   const [awardFilter, setAwardFilter] = useState('ALL');
-  const now = useNow();
-  const { active, progress } = useScrollSpy();
+  const istOn = istActive(tcfg, h2hPublic?.matchday);
+  const sections = useMemo(() => withIst(istOn), [istOn]);
+  const { active, progressRef } = useScrollSpy(sections);
   // arrivo da un link con #sezione: scorre con lo stesso stile dopo il caricamento dei dati
   useEffect(() => {
     const id = window.location.hash.slice(1);
-    if (!loading && SECTIONS.some(([k]) => k === id)) setTimeout(() => smoothScrollTo(id), 250);
+    if (!loading && sections.some(([k]) => k === id)) setTimeout(() => smoothScrollTo(id), 250);
   }, [loading]);
   const awards = useMemo(() => awardsTable(franchises), [franchises]);
   const palmares = useMemo(() => parsePalmares(franchises), [franchises]);
   const byName = useMemo(() => Object.fromEntries(franchises.map((f) => [f.name, f])), [franchises]);
   const showGM = config.showGM !== false;
-  const md = matchdayState(live?.schedule, now);
+  // premi: di default solo le ultime 2 stagioni, il resto su richiesta (la lista completa occupava mezza pagina)
+  const filteredAwards = awards.filter((a) => awardFilter === 'ALL' || a.award === awardFilter);
+  const years = [...new Set(awards.map((a) => a.year))].sort((a, b) => b - a);
+  const shownAwards = allAwards || awardFilter !== 'ALL' ? filteredAwards : filteredAwards.filter((a) => years.slice(0, 2).includes(a.year));
+  const hiddenAwards = filteredAwards.length - shownAwards.length;
   const champByYear = Object.fromEntries((records?.champions || []).map(([y, t]) => [y, t]));
 
   return (
@@ -129,15 +146,15 @@ export default function Landing() {
       <div className="lp-head">
         <nav className="lp-nav" aria-label="Sezioni">
           <div className="wrap lp-nav-in">
-            <a href="#top" className="brand" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); history.replaceState(null, '', '/'); }}>
+            <a href="#top" className="brand" onClick={(e) => { e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); history.replaceState(window.history.state, '', '/'); }}>
               <img src="/brand/mcc-logo-240.webp" alt="" className="brandmark" /> <span>MCC</span>
             </a>
-            <NavLinks active={active} className="lp-links" />
+            <NavLinks active={active} sections={sections} className="lp-links" />
             <Link to={user ? '/app' : '/login'} className="btn sm">{user ? 'Apri l\'app' : 'Accedi'}</Link>
           </div>
         </nav>
-        <NavLinks active={active} className="lp-links-mobile" />
-        <div className="scroll-progress" style={{ transform: `scaleX(${progress})` }} aria-hidden="true" />
+        <NavLinks active={active} sections={sections} className="lp-links-mobile" />
+        <div className="scroll-progress" ref={progressRef} style={{ transform: 'scaleX(0)' }} aria-hidden="true" />
       </div>
 
       <header className="hero2">
@@ -153,31 +170,7 @@ export default function Landing() {
             </div>
           </div>
 
-          {/* Tabellone stile "prossime partenze" di tram e metrò */}
-          <section className="board" aria-label={`Giornata ${live?.matchday?.number || standings?.matchday}`}>
-            <div className="board-head">
-              <span>Giornata {live?.matchday?.number || standings?.matchday}</span>
-              <span>Turno {md.round}/{md.total || live?.matchday?.numRounds || '–'}</span>
-              <span className={`board-status ${md.open ? 'on' : 'off'}`}>{md.label}</span>
-            </div>
-            {md.countdownTo && (
-              <div className="board-count"><small>prossimo turno tra</small><b className="led">{countdown(md.countdownTo, now)}</b></div>
-            )}
-            <div className="board-rows">
-              {(standings?.liveMatchday || []).map((m) => {
-                const h = byName[m.home]; const a = byName[m.away];
-                return (
-                  <div key={m.home} className="board-row" aria-label={`${m.home} ${fmt(m.hs, 1)}, ${m.away} ${fmt(m.as, 1)}`}>
-                    <span className="bteam" title={m.home}><FranchiseLogo f={h} size={26} /><span>{m.home}</span></span>
-                    <b className={`led ${m.hs > m.as ? 'win' : ''}`}>{fmt(m.hs, 1)}</b>
-                    <i className="dash" aria-hidden="true">–</i>
-                    <b className={`led ${m.as > m.hs ? 'win' : ''}`}>{fmt(m.as, 1)}</b>
-                    <span className="bteam right" title={m.away}><span>{m.away}</span><FranchiseLogo f={a} size={26} /></span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          <LiveBoard live={live} standings={standings} byName={byName} />
         </div>
         <div className="logo-wall wrap" aria-hidden="true">
           {franchises.map((f) => <FranchiseLogo key={f.id} f={f} size={44} />)}
@@ -221,6 +214,16 @@ export default function Landing() {
               </table>
             </div>
           </section>
+
+          {istOn && (
+            <section className="section wrap" id="in-season">
+              <div className="section-head">
+                <div><div className="kicker">G{istGroupRange(tcfg.ist)} · fino alla finale in G{tcfg.ist.fMd || 29}</div><h2>In-Season Tournament</h2></div>
+                <Link to={user ? '/app/lega?tab=tornei' : '/login'} className="btn sm ghost">Tabellone completo →</Link>
+              </div>
+              <IstHome cfg={tcfg} pub={h2hPublic} />
+            </section>
+          )}
 
           <section className="section band" id="franchigie">
             <div className="wrap">
@@ -299,12 +302,14 @@ export default function Landing() {
                 <table>
                   <thead><tr><th>Anno</th><th>Premio</th><th>Giocatore</th><th>Franchigia</th></tr></thead>
                   <tbody>
-                    {awards.filter((a) => awardFilter === 'ALL' || a.award === awardFilter).map((a, i) => (
-                      <tr key={i}><td className="num">{a.year}</td><td><span className="pill">{a.award}</span> <span className="small muted hide-sm">{AWARD_NAMES[a.award]}</span></td><td style={{ fontWeight: 600 }}>{a.player}</td><td><span className="tcell"><FranchiseLogo f={byName[a.team]} size={22} /><span className="hide-sm">{a.team}</span></span></td></tr>
+                    {shownAwards.map((a) => (
+                      <tr key={`${a.award}-${a.player}-${a.year}`}><td className="num">{a.year}</td><td><span className="pill">{a.award}</span> <span className="small muted hide-sm">{AWARD_NAMES[a.award]}</span></td><td style={{ fontWeight: 600 }}>{a.player}</td><td><span className="tcell"><FranchiseLogo f={byName[a.team]} size={22} /><span className="hide-sm">{a.team}</span></span></td></tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {hiddenAwards > 0 && <button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => setAllAwards(true)}>Mostra tutti i premi ({hiddenAwards} in più)</button>}
+              {allAwards && awardFilter === 'ALL' && <button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => setAllAwards(false)}>Mostra solo le ultime stagioni</button>}
             </div>
           </section>
 

@@ -16,10 +16,11 @@ export function matchFor(team, schedule) {
   return null; // squadra a riposo in questa giornata
 }
 
-export const hasStarted = (m, now = Date.now()) => !!m && new Date(m.startedAt).getTime() <= now;
+// orario mancante (partita rinviata o non ancora fissata) = non iniziata
+export const hasStarted = (m, now = Date.now()) => !!m?.startedAt && new Date(m.startedAt).getTime() <= now;
 
 export function roundWindows(schedule) {
-  return (schedule?.rounds || []).map((r) => {
+  return (schedule?.rounds || []).filter((r) => r.matches?.length).map((r) => {
     const starts = r.matches.map((m) => new Date(m.startedAt).getTime());
     const first = Math.min(...starts);
     const last = Math.max(...starts);

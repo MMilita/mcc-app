@@ -2,7 +2,7 @@
 // calendario e risultati di ogni giornata, classifica, formazioni schierate da ogni franchigia.
 // Richiede DUNKEST_TOKEN (segreto GitHub impostato dal proprietario dell'account Dunkest).
 // Senza token esce senza errori: il resto del sync continua a funzionare.
-import { commit, getDocData, listDocs, patch } from './firestore.mjs';
+import { commit, getDocData, listDocs, patch, runQuery } from './firestore.mjs';
 import { scoreTeam } from '../src/lib/appscore.js';
 import { keyOf } from '../src/lib/cap.js';
 import { normTeam } from '../src/lib/names.js';
@@ -34,10 +34,18 @@ console.log(`Token Dunkest: tipo ${INFO.type}, lunghezza ${CLEAN.length}, ${INFO
 if (days != null && days <= 7) console.log(`::warning::Il token Dunkest scade tra ${days} giorni: rinnovalo`);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// errori temporanei (429/5xx/rete): si riprova; se persistono il job fallisce, così non si salva mai
+// un errore al posto dei dati buoni già in Firestore
 async function api(path) {
-  const res = await fetch(`${API}/${path}`, { headers: { Authorization: `Bearer ${CLEAN}`, Accept: 'application/json', 'User-Agent': 'mcc-fantanba-sync/1.2' } });
+  let res;
+  for (let attempt = 1; ; attempt++) {
+    res = await fetch(`${API}/${path}`, { headers: { Authorization: `Bearer ${CLEAN}`, Accept: 'application/json', 'User-Agent': 'mcc-fantanba-sync/1.2' } }).catch(() => null);
+    if (res && res.status !== 429 && res.status < 500) break;
+    if (attempt >= 4) throw new Error(`Dunkest ${path}: ${res ? `HTTP ${res.status}` : 'errore di rete'} dopo ${attempt} tentativi`);
+    await sleep(1500 * 2 ** attempt);
+  }
   if (res.status === 401) throw Object.assign(new Error(`DUNKEST_TOKEN scaduto o non valido (401): va rigenerato [lunghezza ${CLEAN.length}, formato ${/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(CLEAN) ? 'JWT corretto' : 'NON è un token JWT'}]`), { expired: true });
-  if (!res.ok) return { _error: res.status, _path: path };
+  if (!res.ok) throw new Error(`Dunkest ${path}: HTTP ${res.status}`);
   const j = await res.json();
   await sleep(250); // gentili con l'API
   return j.data ?? j;
@@ -56,7 +64,17 @@ async function main() {
   // dati per il punteggio calcolato dall'app (formazioni salvate sull'app + punti esatti Dunkest)
   const franchises = await listDocs('franchises');
   const histories = {};
-  for (const f of franchises) histories[f.id] = await listDocs(`lineups/${f.id}/history`).catch(() => []);
+  // sync "solo giornata in corso" (ogni 15'): basta lo storico recente più l'ultimo salvataggio precedente,
+  // che è la formazione in vigore all'inizio della giornata → poche letture invece dell'intero storico
+  const CUTOFF = Date.now() - 10 * 86400000;
+  for (const f of franchises) {
+    histories[f.id] = ONLY_CURRENT
+      ? [
+        ...await runQuery(`lineups/${f.id}`, 'history', { where: ['savedAt', 'LESS_THAN', new Date(CUTOFF)], order: ['savedAt', 'DESCENDING'], limit: 1 }),
+        ...await runQuery(`lineups/${f.id}`, 'history', { where: ['savedAt', 'GREATER_THAN_OR_EQUAL', new Date(CUTOFF)] }),
+      ]
+      : await listDocs(`lineups/${f.id}/history`);
+  }
   const playerTeam = {};
   for (const c of (await listDocs('players')).filter((d) => d.id.startsWith('chunk_'))) for (const p of c.players || []) playerTeam[keyOf(p.name)] = p.team;
   const fidByTeam = Object.fromEntries(franchises.map((f) => [normTeam(f.name), f.id]));
@@ -82,17 +100,18 @@ async function main() {
     // punteggio app: solo per le franchigie che hanno salvato formazioni sull'app
     let app = null;
     if (isPast && usingApp.length && Object.keys(details).length) {
-      const sched = await fetch(`${API}/schedules/${cfg.current_schedule_id}/matchdays/${md.id}`).then((r) => r.json()).then((j) => j.data).catch(() => null);
+      const sched = await fetch(`${API}/schedules/${cfg.current_schedule_id}/matchdays/${md.id}`).then((r) => (r.ok ? r.json() : null)).then((j) => j?.data).catch(() => null);
       const starts = {};
       for (const r of sched?.rounds || []) for (const m of r.matches || []) for (const t of [m.home_team?.abbreviation, m.away_team?.abbreviation]) if (t) starts[t] = Math.min(starts[t] ?? Infinity, new Date(m.started_at).getTime());
       const all = Object.values(starts);
+      if (!all.length) throw new Error(`Calendario NBA della G${md.number} non disponibile: punteggi app non ricalcolati`);
       const win = { start: Math.min(...all), end: Math.max(...all) + 4 * 3600 * 1000 };
       const pts = {};
       for (const det of Object.values(details)) for (const side of ['home_team', 'away_team']) for (const g of ['starters', 'bench', 'reserve']) for (const p of det?.[side]?.players?.[g] || []) pts[keyOf(`${p.first_name} ${p.last_name}`)] = p.pts;
       app = { teams: {}, matches: {} };
       for (const f of usingApp) {
         const r = scoreTeam({
-          versions: histories[f.id],
+          versions: histories[f.id].filter((v) => v.matchday == null || v.matchday <= md.number),
           startOf: (name) => { const t = playerTeam[keyOf(name)]; return t ? (starts[t] ?? win.start) : win.start; },
           ptsOf: (name) => pts[keyOf(name)] ?? null,
           window: win,
@@ -112,6 +131,16 @@ async function main() {
   if (Array.isArray(overall)) {
     const cur = mdDoc(current.number);
     const nxt = mdDoc(current.number + 1);
+    // punti di ogni franchigia per giornata (per In-Season e tornei sulla landing pubblica):
+    // si parte dal riepilogo precedente, così i sync "solo giornata in corso" non perdono lo storico
+    const prevPub = await getDocData('league/h2h_public'); // niente catch: un errore non deve azzerare lo storico
+    const ptsByMd = { ...(prevPub?.ptsByMd || {}) };
+    for (const d of docs) {
+      if (!d.path.startsWith('h2h/md_') || !d.data.past || !Array.isArray(d.data.matches)) continue;
+      const row = {};
+      for (const m of d.data.matches) for (const t of [m.home_team, m.away_team]) if (t?.name && t.pts != null) row[t.name] = t.pts;
+      if (Object.keys(row).length) ptsByMd[String(d.data.number)] = row;
+    }
     docs.push({
       path: 'league/h2h_public',
       data: {
@@ -120,6 +149,7 @@ async function main() {
         standings: overall.map((r) => ({ team: r.name, w: r.wins ?? 0, l: r.losses ?? 0, fpt: r.total_pts ?? 0, position: r.position })),
         current: cur ? slim(cur.matches) : null,
         next: nxt ? slim(nxt.matches) : null,
+        ptsByMd,
       },
     });
   }

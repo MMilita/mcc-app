@@ -5,7 +5,7 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData } from '../lib/data';
 import { FranchiseLogo, Spinner } from '../components/ui';
-import { awardsTable } from './Landing';
+import { awardsTable } from '../lib/awards';
 
 const AWARD_NAMES = { MVP: 'MVP', DPY: 'Difensore', ROY: 'Rookie', '6MY': 'Sesto uomo', MIP: 'Most Improved', CPY: 'Clutch', COY: 'Coach' };
 export const seasonLabel = (y) => `${Number(y) - 1}/${String(y).slice(2)}`;

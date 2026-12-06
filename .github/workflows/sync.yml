@@ -14,10 +14,15 @@ permissions:
   contents: read
   id-token: write
 
+# un sync alla volta: due esecuzioni sovrapposte (manuale + programmata) leggono e riscrivono gli stessi documenti
+concurrency:
+  group: sync-dunkest
+  cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

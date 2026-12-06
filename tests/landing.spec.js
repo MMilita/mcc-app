@@ -29,7 +29,11 @@ test.describe('Landing pubblica', () => {
   test('filtri premi e tab record funzionano', async ({ page }) => {
     await page.goto('/#premi');
     const premi = page.locator('#premi');
-    await expect.poll(() => premi.locator('tbody tr').count()).toBeGreaterThan(40);
+    // di default solo le ultime stagioni, poi "Mostra tutti"
+    await expect.poll(() => premi.locator('tbody tr').count()).toBeGreaterThan(0);
+    const recent = await premi.locator('tbody tr').count();
+    await premi.getByRole('button', { name: /Mostra tutti i premi/ }).click();
+    await expect.poll(() => premi.locator('tbody tr').count()).toBeGreaterThan(Math.max(40, recent));
     const all = await premi.locator('tbody tr').count();
     expect(all).toBeGreaterThan(40);
     await premi.getByRole('tab', { name: 'MVP' }).click();

@@ -1,15 +1,16 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
 import { capSummary, roleCounts, CAP } from '../lib/cap';
 import { FranchiseLogo } from '../components/ui';
-import { awardsTable } from './Landing';
+import { awardsTable } from '../lib/awards';
 import LeagueCalendar from '../components/LeagueCalendar';
 import Tournaments from '../components/Tournaments';
 
 export default function League() {
   const { standings, franchises, franchiseById, records } = useData();
-  const [tab, setTab] = useState('classifica');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState(params.get('tab') || 'classifica'); // es. /app/lega?tab=tornei dalla landing
   const byName = Object.fromEntries(franchises.map((f) => [f.name, f]));
   return (
     <div className="grid">
@@ -87,7 +88,7 @@ export default function League() {
           ))}
         </div>
       )}
-      <div className="small muted">Franchigie: {franchises.length} · {Object.keys(franchiseById).length && 'dati dai fogli ufficiali della lega'}</div>
+      <div className="small muted">Franchigie: {franchises.length} · {Object.keys(franchiseById).length > 0 && 'dati dai fogli ufficiali della lega'}</div>
     </div>
   );
 }

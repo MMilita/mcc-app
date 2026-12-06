@@ -6,7 +6,8 @@
 //  - vale lo storico dei salvataggi con orario del server: per ogni giocatore conta la posizione
 //    che aveva nell'ultimo salvataggio PRIMA dell'inizio della sua partita; dopo può solo scendere
 //    (es. titolare che ha giocato male spostato in panchina al 50%), mai salire.
-//  - il capitano si può cambiare solo se né il nuovo né il vecchio hanno ancora giocato.
+//  - il capitano si può cambiare a ogni turno, purché il nuovo capitano non abbia ancora giocato
+//    (anche se il vecchio ha già giocato: in quel caso il vecchio torna a valere ×1).
 
 export const CAPTAIN = 1.5;
 
@@ -38,9 +39,7 @@ export function scoreTeam({ versions, startOf, ptsOf, window }) {
   for (const v of inPlay) {
     if (!v.captain || v.captain === cap) continue;
     const t = v.savedAt;
-    const newOk = (startOf(v.captain) ?? Infinity) > t;
-    const oldOk = !cap || (startOf(cap) ?? Infinity) > t;
-    if (newOk && oldOk) cap = v.captain;
+    if ((startOf(v.captain) ?? Infinity) > t) cap = v.captain;
   }
 
   const names = new Set(inPlay.flatMap(playersOf));
