@@ -134,15 +134,22 @@ async function fkProfile(i) {
   return (await r.json().catch(() => null))?.data || null;
 }
 const isNbaPlayer = (p) => p && NBA_TRI.has(p.team?.abbreviation) && p.quotation > 0 && !/coach/i.test(p.position?.name || '');
-// ids: elenco di ID da rileggere; senza ids scansiona 1..maxId (una tantum, ~1-2 minuti)
-export async function fantakingProfiles({ ids = null, maxId = 6000 } = {}) {
-  const list = ids || Array.from({ length: maxId }, (_, i) => i + 1);
+// ids: elenco di ID da rileggere; senza ids scansiona da 1 finché, dopo l'ultimo profilo esistente, non trova
+// `gap` ID vuoti di fila. Gli ID crescono con i nuovi tesserati (rookie 2025 ≈ 8.570, rookie 2026 ≈ 12.540,
+// firme di dicembre ≈ 13.900): un tetto fisso li perderebbe. Restituisce anche lastId, l'ultimo ID esistente.
+export async function fantakingProfiles({ ids = null, gap = 1500, conc = 24 } = {}) {
   const out = [];
-  for (let i = 0; i < list.length; i += 12) {
-    const batch = await Promise.all(list.slice(i, i + 12).map(fkProfile));
-    for (const p of batch) if (isNbaPlayer(p)) out.push(p);
+  let lastId = 0;
+  const take = (batch, from) => batch.forEach((p, k) => { if (p) { lastId = Math.max(lastId, from[k]); if (isNbaPlayer(p)) out.push(p); } });
+  if (ids) {
+    for (let i = 0; i < ids.length; i += conc) { const sl = ids.slice(i, i + conc); take(await Promise.all(sl.map(fkProfile)), sl); }
+  } else {
+    for (let i = 1; i <= Math.max(lastId + gap, 6000) && i < 60000; i += conc) {
+      const sl = Array.from({ length: conc }, (_, k) => i + k);
+      take(await Promise.all(sl.map(fkProfile)), sl);
+    }
   }
-  return out;
+  return Object.assign(out, { lastId });
 }
 function dunkestParams(extra) {
   const p = new URLSearchParams({ season_id: '29', player_search: '', min_cr: '0', max_cr: '100', sort_by: 'pdk', sort_order: 'desc', ...extra });

@@ -3,7 +3,8 @@
 //  - calendario della giornata in corso (turni, partite, orari, risultati) e
 //    punti Dunkest di ogni giocatore per turno      → league/live
 // Gira da GitHub Actions (vedi .github/workflows/sync.yml).
-import { commit } from './firestore.mjs';
+import { commit, getDocData } from './firestore.mjs';
+import { fantakingProfiles, nameKey } from './mcc/sources.mjs';
 
 const SEASON_ID = process.env.DUNKEST_SEASON_ID || '29'; // NBA 2026/27 (stats dunkest.com)
 const LEAGUE_ID = 1; // NBA su fantaking-api
@@ -43,6 +44,32 @@ async function jerseyNumbers() {
   return out;
 }
 
+// Profili fantaking: scansione completa al primo sync giocatori del giorno (prende anche gli svincolati che
+// firmano, il cui ID esiste già); negli altri sync rilegge gli ID NBA noti + i 400 ID dopo l'ultimo esistente.
+const FK_INDEX = 'syncstate/fantaking';
+async function profileOnlyPlayers(players, jerseys) {
+  const idx = await getDocData(FK_INDEX).catch(() => null);
+  const today = new Date().toISOString().slice(0, 10);
+  const full = !idx?.ids?.length || idx.fullScanDay !== today;
+  const tail = full ? [] : Array.from({ length: 400 }, (_, k) => Number(idx.lastId) + 1 + k);
+  const profiles = await fantakingProfiles(full ? {} : { ids: [...idx.ids.map(Number), ...tail] });
+  if (profiles.length < 300) throw new Error(`solo ${profiles.length} profili NBA`);
+  const lastId = Math.max(profiles.lastId || 0, Number(idx?.lastId) || 0);
+  const have = new Set(players.map((p) => nameKey(p.name)));
+  const pos = { Guard: 'G', Forward: 'A', Center: 'C' };
+  const list = profiles.filter((p) => !have.has(nameKey(`${p.first_name} ${p.last_name}`))).map((p) => {
+    const name = `${p.first_name} ${p.last_name}`.trim();
+    return {
+      id: 1e6 + Number(p.id), fk: Number(p.id), name, first: p.first_name, last: p.last_name, team: p.team.abbreviation,
+      pos: pos[p.position?.name] || null, cr: n(p.quotation), pdk: 0, gp: 0, gs: 0, min: 0, pts: 0, reb: 0, oreb: 0, ast: 0,
+      stl: 0, blk: 0, tov: 0, fgp: 0, tpp: 0, ftp: 0, pm: 0, slug: null, injured: !!p.is_injured, noGames: true,
+      num: jerseys[norm(name)] || null,
+    };
+  });
+  console.log(`Profili fantaking: ${profiles.length} NBA (${full ? 'scansione completa' : 'ID noti + coda'}, ultimo ID ${lastId}), ${list.length} senza partite aggiunti`);
+  return { list, docs: [{ path: FK_INDEX, data: { ids: profiles.map((p) => Number(p.id)), lastId, fullScanDay: full ? today : idx.fullScanDay, updatedAt: new Date() } }] };
+}
+
 async function syncPlayers() {
   const jerseys = await jerseyNumbers();
   const raw = await getJson(`https://www.dunkest.com/api/stats/table?${statsUrl()}`);
@@ -55,9 +82,14 @@ async function syncPlayers() {
     ftp: n(p.ftp), pm: n(p.plus_minus), slug: p.slug,
     num: jerseys[norm(`${p.first_name} ${p.last_name}`)] || null,
   }));
-  const docs = [];
+  // La tabella stats contiene solo chi è già sceso in campo: infortunati, nuovi tesserati e scambiati senza
+  // partite (es. Claxton, Lively, Carrington a dicembre) mancherebbero. Li aggiungo dai profili pubblici
+  // fantaking = listone completo dell'app Dunkest (crediti, squadra, ruolo, infortunio), senza statistiche.
+  const extra = await profileOnlyPlayers(players, jerseys).catch((e) => { console.warn('Profili fantaking non disponibili:', e.message); return { list: [], docs: [] }; });
+  players.push(...extra.list);
+  const docs = [...extra.docs];
   for (let i = 0; i < players.length; i += CHUNK) docs.push({ path: `players/chunk_${i / CHUNK}`, data: { players: players.slice(i, i + CHUNK) } });
-  docs.push({ path: 'players/meta', data: { updatedAt: new Date(), count: players.length, chunks: docs.length, source: 'dunkest.com/api/stats/table', seasonId: SEASON_ID } });
+  docs.push({ path: 'players/meta', data: { updatedAt: new Date(), count: players.length, profileOnly: extra.list.length, chunks: Math.ceil(players.length / CHUNK), source: 'dunkest.com/api/stats/table', seasonId: SEASON_ID } });
   return docs;
 }
 

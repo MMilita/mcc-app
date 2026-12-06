@@ -124,7 +124,7 @@ function IstKnockout({ ko, ist }) {
 }
 
 function IstRound({ r, idx, current }) {
-  return r.games.map((g, i) => <GameCard key={i} g={game(idx, current, g.a, g.b, r.md)} label={g.group ? `Girone ${g.group}` : `Fascia ${g.pot}`} />);
+  return r.games.map((g, i) => <GameCard key={i} g={game(idx, current, g.a, g.b, r.md)} label={g.group ? `Girone ${g.group}` : `Fascia ${g.pot} · ${g.groups}`} />);
 }
 
 export default function Tournaments() {

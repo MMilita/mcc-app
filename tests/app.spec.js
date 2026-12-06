@@ -225,6 +225,21 @@ test.describe('App GM (modalità E2E)', () => {
     await snap(page, ti, 'admin');
   });
 
+  test('Commissioner: gironi In-Season inseriti a mano', async ({ page }, ti) => {
+    await page.goto('/admin');
+    await page.getByRole('button', { name: 'Tornei', exact: true }).click();
+    await page.getByRole('button', { name: /i gironi a mano/ }).click();
+    const sel = page.locator('select[id^="ist-"]');
+    await expect(sel).toHaveCount(16);
+    const first = await sel.nth(0).locator('option').nth(1).getAttribute('value');
+    await sel.nth(0).selectOption(first);
+    await expect(sel.nth(1).locator('option', { hasText: '(già scelta)' })).toHaveCount(1);
+    await noHorizontalScroll(page);
+    await snap(page, ti, 'admin-ist-gironi');
+    await page.getByRole('button', { name: 'Annulla', exact: true }).click();
+    await expect(sel).toHaveCount(0);
+  });
+
   test('Commissioner: elimina / Injury List chiedono conferma e si annullano', async ({ page }) => {
     await page.goto('/admin');
     await page.getByRole('button', { name: 'Rose & contratti', exact: true }).click();

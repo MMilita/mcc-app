@@ -53,7 +53,7 @@ export function istPots(rows) {
 
 // le fasce si ricavano dai gironi (in ogni girone la squadra i viene dalla fascia i): così non si salvano
 // array dentro array, che Firestore non accetta
-export const istPotsFromGroups = (groups) => [0, 1, 2, 3].map((p) => Object.values(groups || {}).map((g) => g[p]));
+export const istPotsFromGroups = (groups) => [0, 1, 2, 3].map((p) => Object.keys(groups || {}).sort().map((g) => groups[g][p]));
 
 // sorteggio: 4 gironi da 4 squadre, una per fascia
 export function istDraw(pots) {
@@ -62,8 +62,20 @@ export function istDraw(pots) {
   return Object.fromEntries(['A', 'B', 'C', 'D'].map((g, i) => [g, sh.map((p) => p[i])]));
 }
 
-// 6 giornate: 3 contro il proprio girone, 3 contro la propria fascia (round robin a 4)
-const RR4 = [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]];
+// 6 giornate alternate: girone, fascia, girone, fascia, girone, fascia (struttura ufficiale MCC 2026/27).
+// "1a" = squadra della fascia 1 nel girone A. Nei turni di girone gli indici sono le fasce (0 = fascia 1);
+// nei turni di fascia sono i gironi (0 = A): ogni squadra incontra le 3 squadre della sua fascia negli altri gironi.
+//   G1 1a-4a + 2a-3a   G2 1a-1b + 1c-1d   G3 1a-2a + 3a-4a
+//   G4 1a-1c + 1b-1d   G5 1a-3a + 2a-4a   G6 1a-1d + 1b-1c
+export const IST_ROUNDS = [
+  { kind: 'girone', pairs: [[0, 3], [1, 2]] },
+  { kind: 'fascia', pairs: [[0, 1], [2, 3]] },
+  { kind: 'girone', pairs: [[0, 1], [2, 3]] },
+  { kind: 'fascia', pairs: [[0, 2], [1, 3]] },
+  { kind: 'girone', pairs: [[0, 2], [1, 3]] },
+  { kind: 'fascia', pairs: [[0, 3], [1, 2]] },
+];
+const GL = ['A', 'B', 'C', 'D'];
 // mds: le 6 giornate dei gironi (es. 17, 18, 19, 21, 22, 23 con la 20 di riposo); numero = vecchio formato "prima giornata"
 export const istGroupMds = (ist = {}) => {
   const list = parseMds(ist.groupMds);
@@ -73,10 +85,13 @@ export const istGroupMds = (ist = {}) => {
 };
 export function istSchedule(groups, pots, mdsOrStart) {
   const mds = Array.isArray(mdsOrStart) ? mdsOrStart : [0, 1, 2, 3, 4, 5].map((i) => mdsOrStart + i);
-  const rounds = [];
-  RR4.forEach((pairs, r) => rounds.push({ round: r + 1, md: mds[r], kind: 'girone', games: Object.entries(groups).flatMap(([g, ts]) => pairs.map(([i, j]) => ({ a: ts[i], b: ts[j], group: g }))) }));
-  RR4.forEach((pairs, r) => rounds.push({ round: r + 4, md: mds[3 + r], kind: 'fascia', games: pots.flatMap((ts, p) => pairs.map(([i, j]) => ({ a: ts[i], b: ts[j], pot: p + 1 }))) }));
-  return rounds;
+  const names = Object.keys(groups).sort();
+  return IST_ROUNDS.map(({ kind, pairs }, r) => ({
+    round: r + 1, md: mds[r], kind,
+    games: kind === 'girone'
+      ? names.flatMap((g) => pairs.map(([i, j]) => ({ a: groups[g][i], b: groups[g][j], group: g })))
+      : pots.flatMap((ts, p) => pairs.map(([i, j]) => ({ a: ts[i], b: ts[j], pot: p + 1, groups: `${GL[i]}-${GL[j]}` }))),
+  }));
 }
 
 // classifica di un girone (6 partite per squadra). Spareggi: scontri diretti, punti nel torneo, record RS, sorteggio
