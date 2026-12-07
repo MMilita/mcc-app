@@ -1,6 +1,7 @@
 // Tempi di gioco come Dunkest: Giornata (G) divisa in Turni (T1, T2, …),
 // un turno = blocco di partite dello stesso giorno. Un giocatore è "bloccato"
-// appena inizia la partita della sua squadra; tra un turno e l'altro le sostituzioni sono aperte.
+// appena inizia la partita della sua squadra. Regola MCC: dalla prima partita della giornata la formazione è
+// bloccata per intero fino a giornata conclusa (niente sostituzioni tra un turno e l'altro).
 const GAME_LEN_MS = 2.75 * 3600 * 1000; // durata stimata di una partita NBA (per lo stato "in corso")
 
 export function matchFor(team, schedule) {
@@ -37,7 +38,9 @@ export function matchdayState(schedule, now = Date.now()) {
   const next = wins.find((w) => now < w.first);
   const startedCount = wins.filter((w) => now >= w.first).length;
   if (live) return { open: false, live: true, label: 'Partite in corso', round: live.number, total: wins.length };
-  if (next) return { open: true, label: 'Sost. Aperte', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
+  // a giornata iniziata la formazione è bloccata fino alla fine: tra un turno e l'altro niente sostituzioni
+  if (next && startedCount > 0) return { open: false, label: 'Giornata in corso', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
+  if (next) return { open: true, label: 'Formazione aperta', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
   return { open: false, ended: true, label: 'Giornata conclusa', round: wins.length, total: wins.length };
 }
 

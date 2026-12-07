@@ -109,6 +109,22 @@ function mapSchedule(md) {
   };
 }
 
+// Blocco formazioni (letto dalle regole Firestore): dall'inizio della prima partita della giornata fino a
+// giornata conclusa nessuno salva la formazione. nextFrom blocca anche la giornata successiva se il sync
+// non ha ancora fatto il passaggio di giornata quando parte la sua prima partita.
+const FAR = new Date('9999-12-31T00:00:00Z');
+function lockDoc(current, upcoming, statusName) {
+  const starts = (s) => (s?.rounds || []).flatMap((r) => (r.matches || []).map((m) => m.startedAt)).filter(Boolean).map((t) => new Date(t).getTime());
+  const cur = starts(current); const nxt = starts(upcoming);
+  const all = (current?.rounds || []).flatMap((r) => r.matches || []);
+  const ended = statusName === 'matchday_ended' || (all.length > 0 && all.every((m) => m.status === 'played'));
+  const from = cur.length ? new Date(Math.min(...cur)) : FAR;
+  return { path: 'league/lock', data: {
+    matchday: current?.number ?? null, from, until: ended ? new Date() : FAR,
+    nextMatchday: upcoming?.number ?? null, nextFrom: nxt.length ? new Date(Math.min(...nxt)) : FAR, updatedAt: new Date(),
+  } };
+}
+
 async function syncLive() {
   const cfg = (await getJson(`${API}/leagues/${LEAGUE_ID}/config`)).data;
   const statusName = { 1: 'trades_open', 2: 'matches_in_progress', 3: 'substitutions_open', 4: 'calculation_in_progress', 5: 'matchday_ended', 6: 'inactive' }[cfg.status_id] || 'unknown';
@@ -135,7 +151,7 @@ async function syncLive() {
       points[id][`r${r.number}`] = n(row.pdk);
     }
   }
-  return [{
+  return [lockDoc(current, upcoming, statusName), {
     path: 'league/live',
     data: {
       updatedAt: new Date(),
@@ -187,7 +203,7 @@ async function main() {
   const liveDocs = await syncLive();
   const docs = [...(withPlayers ? await syncPlayers() : []), ...(withPlayers ? await syncLogs() : []), ...liveDocs];
   await commit(docs);
-  const live = liveDocs[0].data;
+  const live = liveDocs.find((d) => d.path === 'league/live').data;
   console.log(`Sync OK${withPlayers ? ' (giocatori + live)' : ' (solo live)'}: G${live.matchday.number} T${live.round?.number}/${live.matchday.numRounds} · ${live.status} · punti per ${Object.keys(live.points).length} giocatori · ${docs.length} documenti`);
 }
 

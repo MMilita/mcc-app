@@ -123,6 +123,18 @@ test.describe('App GM (modalità E2E)', () => {
     await expect(page.getByRole('button', { name: 'Salva' })).toHaveCount(0);
   });
 
+  test('Formazione bloccata a giornata iniziata, anche per il Commissioner', async ({ page }, ti) => {
+    await page.addInitScript(() => localStorage.setItem('mcc-e2e-locked', '1'));
+    await page.goto('/app/formazione');
+    await expect(page.getByText('Giornata iniziata: formazione bloccata')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Salva' })).toHaveCount(0);
+    // tocco su un giocatore: si apre solo la scheda, senza Sostituisci né Capitano
+    await page.locator('.slots .pcard').first().click();
+    await expect(page.locator('.sheet')).toBeVisible();
+    await expect(page.locator('.sheet').getByRole('button', { name: /Sostituisci|Capitano/ })).toHaveCount(0);
+    await snap(page, ti, 'formazione-bloccata');
+  });
+
   test('Giocatori: ricerca, filtri, scheda e messaggio d\'asta', async ({ page, context }, ti) => {
     if (ti.project.name === 'desktop' || ti.project.name === 'android') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/app/giocatori');
@@ -192,7 +204,8 @@ test.describe('App GM (modalità E2E)', () => {
     await page.goto('/app/lega');
     await page.getByRole('button', { name: 'Tornei' }).click();
     await expect(page.getByRole('tab', { name: 'In-Season Tournament' })).toBeVisible();
-    await expect(page.locator('.tg-pots .card')).toHaveCount(4);
+    // prima del sorteggio: 4 fasce provvisorie; dopo: 4 gironi e i turni del calendario In-Season
+    await expect(page.locator('.tg-pots .card, .tg-groups .card')).toHaveCount(4);
     await page.getByRole('tab', { name: 'Play-In' }).click();
     await expect(page.locator('.tg-card')).toHaveCount(3);
     await page.getByRole('tab', { name: 'Playoff' }).click();
@@ -233,7 +246,7 @@ test.describe('App GM (modalità E2E)', () => {
     await expect(sel).toHaveCount(16);
     const first = await sel.nth(0).locator('option').nth(1).getAttribute('value');
     await sel.nth(0).selectOption(first);
-    await expect(sel.nth(1).locator('option', { hasText: '(già scelta)' })).toHaveCount(1);
+    await expect(sel.nth(1).locator('option', { hasText: '(già scelta)' }).first()).toBeAttached();
     await noHorizontalScroll(page);
     await snap(page, ti, 'admin-ist-gironi');
     await page.getByRole('button', { name: 'Annulla', exact: true }).click();

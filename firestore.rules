@@ -50,14 +50,24 @@ service cloud.firestore {
     // Calendario/risultati/formazioni H2H importati da Dunkest: visibili ai GM loggati, scrive solo il sync/admin
     match /h2h/{doc} { allow read: if member(); allow write: if isAdmin(); }
 
+    // Giornata iniziata: dalla prima partita a giornata conclusa la formazione non si cambia (nessuno, Commissioner
+    // compreso). Le finestre le scrive il sync Dunkest in league/lock; senza documento non si blocca.
+    function lineupOpen() {
+      let path = /databases/$(database)/documents/league/lock;
+      let far = timestamp.value(253402214400000);
+      let lock = exists(path) ? get(path).data : {};
+      return !(request.time >= lock.get('from', far) && request.time < lock.get('until', far))
+        && request.time < lock.get('nextFrom', far);
+    }
+
     // Formazioni: tutti gli utenti loggati le vedono, le modifica il GM della squadra o il Commissioner
     match /lineups/{franchiseId} {
       allow read: if member();
-      allow write: if isAdmin() || (signedIn() && myFranchise() == franchiseId);
+      allow write: if (isAdmin() || (signedIn() && myFranchise() == franchiseId)) && lineupOpen();
       // storico dei salvataggi: solo aggiunte, con l'orario del server, mai modifiche o cancellazioni
       match /history/{entry} {
         allow read: if member();
-        allow create: if signedIn() && (isAdmin() || myFranchise() == franchiseId) && request.resource.data.savedAt == request.time;
+        allow create: if signedIn() && (isAdmin() || myFranchise() == franchiseId) && request.resource.data.savedAt == request.time && lineupOpen();
         allow update, delete: if false;
       }
     }
