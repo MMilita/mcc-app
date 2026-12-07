@@ -1,7 +1,7 @@
 // Schermata Formazione: stesse funzioni e stessa logica della formazione Dunkest (lega Draft),
 // con grafica e colori MCC.
 //  - Giornata (G) divisa in Turni (T1, T2, …): un giocatore si blocca quando inizia la partita della sua squadra
-//  - Formazione modificabile solo prima della prima partita della giornata (countdown), poi bloccata fino a fine giornata
+//  - Formazione bloccata durante ogni turno (dalla prima partita alla chiusura del turno), modificabile tra un turno e l'altro
 //  - Quintetto 100% (moduli 2-2-1, 1-2-2, 1-3-1, 2-1-2, 3-1-1), 6° uomo 100%, panchina 50%, tribuna 0%
 //  - Capitano ×1,5, cambiabile a ogni turno purché il nuovo non abbia ancora giocato;
 //    chi entra deve ancora giocare; chi ha già giocato può solo scendere (es. titolare → panchina)
@@ -12,7 +12,7 @@ import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from 'fireba
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { keyOf, salaryOf } from '../lib/cap';
-import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, matchFor, matchdayState, roundWindows } from '../lib/timing';
+import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, matchFor, matchdayState, roundWindows, turnLocked } from '../lib/timing';
 import { FranchiseLogo, Icon, Jersey, RoleTag, Sheet, Spinner } from '../components/ui';
 import PlayerDetail from '../components/PlayerDetail';
 
@@ -114,7 +114,7 @@ function PCard({ p, slot, label, isCaptain, onClick, onPointerDown, state, showC
 export default function Lineup() {
   const { fid: routeFid } = useParams();
   const nav = useNavigate();
-  const { franchises, franchiseById, myFranchiseId, isAdmin, playerByKey, playersMeta, config, user, live, e2e } = useData();
+  const { franchises, franchiseById, myFranchiseId, isAdmin, playerByKey, playersMeta, config, user, live, lock, e2e } = useData();
   const fid = routeFid || myFranchiseId || franchises[0]?.id;
   const f = franchiseById[fid];
   const owns = !!f && (isAdmin || fid === myFranchiseId);
@@ -129,10 +129,12 @@ export default function Lineup() {
   const mdState = upcoming ? matchdayState(schedule, now) : curState;
   const firstStart = roundWindows(schedule)[0]?.first;
   const firstStarted = firstStart != null && firstStart <= now;
-  // giornata iniziata (prima partita partita) e non ancora conclusa: formazione bloccata per tutti, Commissioner
-  // compreso. Le regole Firestore applicano lo stesso blocco lato server (league/lock scritto dal sync).
-  // nei test E2E il blocco lo decide il test (i dati live sono quelli veri di Dunkest)
-  const mdLocked = e2e ? localStorage.getItem('mcc-e2e-locked') === '1' : !upcoming && firstStarted;
+  // turno in corso (dalla prima partita del turno alla sua chiusura su Dunkest): formazione bloccata per tutti,
+  // Commissioner compreso; tra un turno e l'altro si cambia. Le regole Firestore applicano lo stesso blocco lato
+  // server (league/lock scritto dal sync). Nei test E2E il blocco lo decide il test (i dati live sono quelli veri)
+  const ms = (x) => (x?.toMillis ? x.toMillis() : x ? new Date(x).getTime() : Infinity);
+  const serverLocked = lock ? now >= ms(lock.from) && now < ms(lock.until) || now >= ms(lock.nextFrom) : null;
+  const mdLocked = e2e ? localStorage.getItem('mcc-e2e-locked') === '1' : serverLocked ?? (!upcoming && !!turnLocked(schedule, now));
   const canEdit = owns && !mdLocked;
 
   const roster = useMemo(() => (f?.roster || [])
@@ -451,7 +453,7 @@ export default function Lineup() {
         <span className="tcell" style={{ minWidth: 0 }}><FranchiseLogo f={f} size={40} /><select aria-label="Franchigia" value={fid} onChange={(e) => nav(`/app/formazione/${e.target.value}`)} style={{ width: 'auto', maxWidth: '100%' }}>
           {franchises.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === myFranchiseId ? ' (tu)' : ''}</option>)}
         </select></span>
-        {mdLocked && owns ? <span className="pill bad">Giornata iniziata: formazione bloccata</span> : !canEdit && <span className="pill">Sola lettura</span>}
+        {mdLocked && owns ? <span className="pill bad">Turno in corso: formazione bloccata</span> : !canEdit && <span className="pill">Sola lettura</span>}
       </div>
       {dirty && <div className="unsaved">{saved ? '● Modifiche non salvate' : '● Formazione proposta: premi Salva per confermarla'}</div>}
 
@@ -462,7 +464,7 @@ export default function Lineup() {
               <div><b>{mdNumber || config.matchday || '–'}</b><small>GIORNATA</small></div>
               <div><b>{mdState.round}/{mdState.total || live?.matchday?.numRounds || '–'}</b><small>TURNO</small></div>
               <div>
-                {mdState.open && !mdLocked ? <span className="badge-open">{mdState.label}</span> : <span className="badge-closed">{mdLocked && mdState.open ? 'Bloccata' : mdState.label}</span>}
+                {!mdLocked && !mdState.ended ? <span className="badge-open">{mdState.open ? mdState.label : 'Sost. Aperte'}</span> : <span className="badge-closed">{mdLocked && mdState.open ? 'Bloccata' : mdState.label}</span>}
                 <small style={{ display: 'block', marginTop: 3 }}>{mdState.countdownTo && !mdLocked ? countdown(mdState.countdownTo, now) : formation}</small>
               </div>
             </div>

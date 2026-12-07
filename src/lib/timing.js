@@ -1,7 +1,7 @@
 // Tempi di gioco come Dunkest: Giornata (G) divisa in Turni (T1, T2, …),
 // un turno = blocco di partite dello stesso giorno. Un giocatore è "bloccato"
-// appena inizia la partita della sua squadra. Regola MCC: dalla prima partita della giornata la formazione è
-// bloccata per intero fino a giornata conclusa (niente sostituzioni tra un turno e l'altro).
+// appena inizia la partita della sua squadra. Regola MCC: dalla prima partita di un turno fino alla chiusura del
+// turno (tutte le partite aggiornate da Dunkest) la formazione è bloccata per intero; tra un turno e l'altro si cambia.
 const GAME_LEN_MS = 2.75 * 3600 * 1000; // durata stimata di una partita NBA (per lo stato "in corso")
 
 export function matchFor(team, schedule) {
@@ -30,17 +30,21 @@ export function roundWindows(schedule) {
   });
 }
 
+// turno in corso (formazione bloccata): iniziato e non ancora chiuso, null se tra un turno e l'altro
+export function turnLocked(schedule, now = Date.now()) {
+  return roundWindows(schedule).find((w) => now >= w.first && !w.ended) || null;
+}
+
 // Stato della giornata per l'header della formazione
 export function matchdayState(schedule, now = Date.now()) {
   const wins = roundWindows(schedule);
   if (!wins.length) return { label: 'Nessuna partita', open: true, round: '–', total: 0 };
-  const live = wins.find((w) => now >= w.first && now < w.end);
+  // turno in corso = iniziato e non ancora chiuso da Dunkest (tutte le partite 'played' dopo l'aggiornamento)
+  const live = turnLocked(schedule, now);
   const next = wins.find((w) => now < w.first);
   const startedCount = wins.filter((w) => now >= w.first).length;
   if (live) return { open: false, live: true, label: 'Partite in corso', round: live.number, total: wins.length };
-  // a giornata iniziata la formazione è bloccata fino alla fine: tra un turno e l'altro niente sostituzioni
-  if (next && startedCount > 0) return { open: false, label: 'Giornata in corso', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
-  if (next) return { open: true, label: 'Formazione aperta', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
+  if (next) return { open: true, label: 'Sost. Aperte', countdownTo: next.first, round: next.number, total: wins.length, startedCount };
   return { open: false, ended: true, label: 'Giornata conclusa', round: wins.length, total: wins.length };
 }
 

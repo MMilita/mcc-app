@@ -123,10 +123,10 @@ test.describe('App GM (modalità E2E)', () => {
     await expect(page.getByRole('button', { name: 'Salva' })).toHaveCount(0);
   });
 
-  test('Formazione bloccata a giornata iniziata, anche per il Commissioner', async ({ page }, ti) => {
+  test('Formazione bloccata a turno in corso, anche per il Commissioner', async ({ page }, ti) => {
     await page.addInitScript(() => localStorage.setItem('mcc-e2e-locked', '1'));
     await page.goto('/app/formazione');
-    await expect(page.getByText('Giornata iniziata: formazione bloccata')).toBeVisible();
+    await expect(page.getByText('Turno in corso: formazione bloccata')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Salva' })).toHaveCount(0);
     // tocco su un giocatore: si apre solo la scheda, senza Sostituisci né Capitano
     await page.locator('.slots .pcard').first().click();

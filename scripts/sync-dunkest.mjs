@@ -109,19 +109,27 @@ function mapSchedule(md) {
   };
 }
 
-// Blocco formazioni (letto dalle regole Firestore): dall'inizio della prima partita della giornata fino a
-// giornata conclusa nessuno salva la formazione. nextFrom blocca anche la giornata successiva se il sync
-// non ha ancora fatto il passaggio di giornata quando parte la sua prima partita.
+// Blocco formazioni (letto dalle regole Firestore): durante un turno, dalla sua prima partita fino alla chiusura
+// (tutte le partite aggiornate da Dunkest come giocate), nessuno salva la formazione; tra un turno e l'altro sì.
+// from = inizio del primo turno non ancora chiuso (o, a giornata finita, del primo turno della prossima).
+// Un turno resta chiuso finché un sync non lo vede concluso: se il sync salta, la formazione resta bloccata.
 const FAR = new Date('9999-12-31T00:00:00Z');
 function lockDoc(current, upcoming, statusName) {
-  const starts = (s) => (s?.rounds || []).flatMap((r) => (r.matches || []).map((m) => m.startedAt)).filter(Boolean).map((t) => new Date(t).getTime());
-  const cur = starts(current); const nxt = starts(upcoming);
-  const all = (current?.rounds || []).flatMap((r) => r.matches || []);
-  const ended = statusName === 'matchday_ended' || (all.length > 0 && all.every((m) => m.status === 'played'));
-  const from = cur.length ? new Date(Math.min(...cur)) : FAR;
+  const t = (m) => new Date(m.startedAt).getTime();
+  const firsts = (s) => (s?.rounds || []).map((r) => (r.matches || []).filter((m) => m.startedAt)).filter((ms) => ms.length)
+    .map((ms) => ({ first: Math.min(...ms.map(t)), done: ms.every((m) => m.status === 'played') }));
+  const now = Date.now();
+  // tra un turno e l'altro Dunkest apre le sostituzioni: i turni già iniziati sono chiusi anche se lo stato
+  // delle singole partite arriva in ritardo
+  const between = statusName === 'substitutions_open' || statusName === 'matchday_ended';
+  const cur = firsts(current).map((r) => ({ ...r, done: r.done || (between && r.first <= now) }));
+  const nxt = firsts(upcoming);
+  const open = cur.filter((r) => !r.done).sort((x, y) => x.first - y.first)[0];
+  const nextFirst = nxt.length ? Math.min(...nxt.map((r) => r.first)) : null;
+  const from = open ? new Date(open.first) : nextFirst ? new Date(nextFirst) : FAR;
   return { path: 'league/lock', data: {
-    matchday: current?.number ?? null, from, until: ended ? new Date() : FAR,
-    nextMatchday: upcoming?.number ?? null, nextFrom: nxt.length ? new Date(Math.min(...nxt)) : FAR, updatedAt: new Date(),
+    matchday: current?.number ?? null, from, until: FAR, round: open ? cur.indexOf(open) + 1 : null,
+    nextMatchday: upcoming?.number ?? null, nextFrom: nextFirst ? new Date(nextFirst) : FAR, updatedAt: new Date(),
   } };
 }
 

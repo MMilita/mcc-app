@@ -1,11 +1,12 @@
 name: Sync Dunkest
 # Crediti, PDK e medie dei giocatori dall'API pubblica Dunkest → Firestore.
-# - ogni 15 minuti tra le 01:00 e le 07:45 italiane (00:00-06:45 UTC): solo punti live + calendario
+# - ogni 15 minuti, tutto il giorno: punti live, calendario e blocco formazioni (league/lock). Serve sempre,
+#   non solo di notte: un turno si riapre solo quando un sync lo vede concluso, e i turni del weekend iniziano
+#   e finiscono anche di pomeriggio/sera (repo pubblico: minuti Actions illimitati)
 # - 08:30 e 14:30 italiane: anche crediti/PDK di tutti i giocatori (dopo i ricalcoli Dunkest)
-# ~30 esecuzioni/giorno da <1 min fatturato = ~900 min/mese, sotto i 2000 min gratuiti di GitHub Actions.
 on:
   schedule:
-    - cron: '*/15 0-6 * * *'
+    - cron: '*/15 * * * *'
     - cron: '30 7 * * *'
     - cron: '30 13 * * *'
   workflow_dispatch:

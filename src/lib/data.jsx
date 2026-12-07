@@ -64,6 +64,8 @@ export function DataProvider({ children }) {
   const standings = useLive(useMemo(() => doc(db, 'league', 'standings'), []));
   const records = useLive(useMemo(() => doc(db, 'league', 'records'), []));
   const live = useLive(useMemo(() => doc(db, 'league', 'live'), []));
+  // finestre di blocco formazioni (le stesse che usano le regole Firestore)
+  const lock = useLive(useMemo(() => doc(db, 'league', 'lock'), []));
   const h2hPublic = useLive(useMemo(() => doc(db, 'league', 'h2h_public'), []));
   // giocatori (≈500, a blocchi): solo per chi è entrato, la landing pubblica non li usa
   const playersCol = useLive(useMemo(() => (user ? collection(db, 'players') : null), [user]));
@@ -103,6 +105,7 @@ export function DataProvider({ children }) {
       } : standings.data,
       records: records.data ? unpackRows(records.data) : records.data,
       live: live.data,
+      lock: lock.data,
       h2hPublic: h2hPublic.data,
       players,
       playersMeta,
@@ -118,7 +121,7 @@ export function DataProvider({ children }) {
       e2e,
       signOut: () => (e2e ? (localStorage.removeItem('mcc-e2e'), window.location.assign('/')) : signOut(auth)),
     };
-  }, [e2e, user, profile, admins.data, config, franchises, standings.data, records.data, live.data, h2hPublic.data, playersCol.data]);
+  }, [e2e, user, profile, admins.data, config, franchises, standings.data, records.data, live.data, h2hPublic.data, playersCol.data, lock.data]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }
