@@ -23,8 +23,9 @@ export function matchFor(team, schedule) {
 export const hasStarted = (m, now = Date.now()) => !!m?.startedAt && new Date(m.startedAt).getTime() <= now;
 
 export function roundWindows(schedule) {
-  return (schedule?.rounds || []).filter((r) => r.matches?.length).map((r) => {
-    const starts = r.matches.map((m) => new Date(m.startedAt).getTime());
+  // partite senza orario (rinviate / da fissare) escluse, come fa il sync: altrimenti l'inizio del turno è NaN
+  return (schedule?.rounds || []).filter((r) => r.matches?.some((m) => m.startedAt)).map((r) => {
+    const starts = r.matches.filter((m) => m.startedAt).map((m) => new Date(m.startedAt).getTime());
     const first = Math.min(...starts);
     const last = Math.max(...starts);
     const ended = r.matches.every((m) => m.status === 'played');
@@ -64,3 +65,15 @@ export const fmtDay = (iso) => new Date(iso).toLocaleDateString('it-IT', { weekd
 // peso del punteggio per posizione (Regolamento Dunkest Draft)
 export const SLOT_WEIGHT = { S: 1, X: 1, B: 0.5, T: 0 };
 export const CAPTAIN_MULT = 1.5;
+
+// Finestre di blocco scritte dal sync in league/lock ([fN, uN), le stesse che applicano le regole Firestore):
+// { locked, until (fine del turno in corso), next (prossimo blocco) } in millisecondi
+const tsMs = (x) => (x?.toMillis ? x.toMillis() : x ? new Date(x).getTime() : Infinity);
+const FAR_MS = Date.UTC(9000, 0, 1);
+export function lockInfo(lock, now = Date.now()) {
+  if (!lock || !('f0' in lock)) return null;
+  const wins = Array.from({ length: 8 }, (_, i) => [tsMs(lock[`f${i}`]), tsMs(lock[`u${i}`])]).filter(([f]) => f < FAR_MS);
+  const cur = wins.find(([f, u]) => now >= f && now < u);
+  const next = wins.filter(([f]) => f > now).sort((a, b) => a[0] - b[0])[0];
+  return { locked: !!cur, until: cur ? cur[1] : null, next: next ? next[0] : null };
+}

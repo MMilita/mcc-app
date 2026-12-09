@@ -30,6 +30,7 @@ export default defineConfig({
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/__\//], // pagine riservate Firebase (login)
         cleanupOutdatedCaches: true,
+        importScripts: ['/push-sw.js'], // notifiche push del promemoria formazione
         globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2}'],
         globIgnores: ['brand/mcc-logo.png'],
         runtimeCaching: [

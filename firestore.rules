@@ -64,6 +64,16 @@ service cloud.firestore {
         && outside(lock, 4) && outside(lock, 5) && outside(lock, 6) && outside(lock, 7);
     }
 
+    // Dispositivi per le notifiche push (promemoria formazione): ognuno registra/rimuove solo i propri,
+    // li legge solo il Commissioner (e il sync, con l'account di servizio)
+    match /pushTokens/{token} {
+      allow read: if isAdmin();
+      allow create, update: if signedIn() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'franchiseId', 'ua', 'createdAt'])
+        && (request.resource.data.franchiseId == null || request.resource.data.franchiseId == myFranchise());
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Formazioni: tutti gli utenti loggati le vedono, le modifica il GM della squadra o il Commissioner
     match /lineups/{franchiseId} {
       allow read: if member();

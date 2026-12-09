@@ -1,10 +1,13 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { capSummary, CAP, APRON, salaryOf, keyOf, contractKind, CONTRACT_KINDS } from '../lib/cap';
 import { ContractLegend, FranchiseLogo, RoleTag } from '../components/ui';
 import TeamMatches from '../components/TeamMatches';
 import UpdatesToast from '../components/UpdatesToast';
-import { matchdayState } from '../lib/timing';
+import { countdown, fmtDay, fmtTime, lockInfo, matchdayState } from '../lib/timing';
 
 export function CapCard({ franchise }) {
   const c = capSummary(franchise);
@@ -31,6 +34,44 @@ export function CapCard({ franchise }) {
   );
 }
 
+// Stato della mia formazione: salvata per la giornata? quando si blocca? (promemoria in Home)
+function useSavedLineup(fid, e2e) {
+  const [saved, setSaved] = useState(undefined);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!fid) return undefined;
+    if (e2e) { try { setSaved(JSON.parse(localStorage.getItem(`mcc-e2e-lineup-${fid}`) || 'null')); } catch { setSaved(null); } return undefined; }
+    return onSnapshot(doc(db, 'lineups', fid), { includeMetadataChanges: true }, (s) => { setSaved(s.exists() ? s.data() : null); setPending(s.metadata.hasPendingWrites); }, () => setSaved(null));
+  }, [fid, e2e]);
+  return [saved, pending];
+}
+function useTick(ms = 30000) { const [n, setN] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
+
+function LineupStatus({ f }) {
+  const { live, lock, e2e } = useData();
+  const [saved, pending] = useSavedLineup(f.id, e2e);
+  const now = useTick();
+  const li = lockInfo(lock, now);
+  const md = matchdayState(live?.schedule, now);
+  // a giornata conclusa la formazione si prepara per la prossima
+  const target = md.ended && live?.next?.number ? live.next.number : live?.matchday?.number;
+  const savedAt = saved?.updatedAt?.toDate ? saved.updatedAt.toDate() : null;
+  const ok = saved && target != null && saved.matchday === target;
+  const at = (t) => `${fmtDay(new Date(t).toISOString())} ${fmtTime(new Date(t).toISOString())}`;
+  if (saved === undefined) return null;
+  let tone = ok ? 'ok' : 'warn'; let title; let text;
+  if (pending) { tone = 'bad'; title = 'Formazione in attesa di invio'; text = 'Salvata solo sul telefono: arriverà al server appena torni online. Apri l\'app con la rete attiva.'; }
+  else if (li?.locked) { tone = ok ? 'ok' : 'bad'; title = 'Turno in corso: formazione bloccata'; text = `Si riapre entro ${at(li.until)}.${ok ? ' La tua formazione è salvata.' : ''}`; }
+  else if (ok) { title = `Formazione G${target} salvata ✓`; text = `${savedAt ? `Ultimo salvataggio ${at(savedAt.getTime())}. ` : ''}${li?.next ? `Puoi cambiarla fino a ${at(li.next)} (tra ${countdown(li.next, now)}).` : ''}`; }
+  else { title = `Formazione G${target ?? ''} da salvare`; text = li?.next ? `Si blocca ${at(li.next)}, tra ${countdown(li.next, now)}.` : 'Apri la formazione e premi Salva.'; }
+  return (
+    <Link to="/app/formazione" className={`lu-status ${tone}`}>
+      <div><b>{title}</b><span>{text}</span></div>
+      <span className="lu-go" aria-hidden="true">›</span>
+    </Link>
+  );
+}
+
 export default function Home() {
   const { profile, franchiseById, standings, config, playerByKey, user, live } = useData();
   const f = franchiseById[profile?.franchiseId];
@@ -50,6 +91,7 @@ export default function Home() {
   const md = matchdayState(live?.schedule);
   return (
     <div className="grid">
+      <LineupStatus f={f} />
       <UpdatesToast />
       <section className="team-hero">
         <div className="row" style={{ gap: 14 }}><FranchiseLogo f={f} size={56} /><div style={{ minWidth: 0 }}><h2>{f.name}</h2><span className="small" style={{ opacity: 0.8 }}>{f.arena?.split('(')[0]}</span></div></div>
@@ -74,6 +116,13 @@ export default function Home() {
       )}
 
       <TeamMatches franchise={f} compact />
+
+      <div className="shortcuts">
+        <Link to="/app/lega?tab=giornata">Riepilogo giornata</Link>
+        <Link to="/app/giocatori">Giocatori liberi</Link>
+        <Link to="/app/regolamento">Regolamento</Link>
+        <Link to="/app/storico">Storico</Link>
+      </div>
 
       <CapCard franchise={f} />
 

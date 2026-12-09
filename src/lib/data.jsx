@@ -4,6 +4,7 @@ import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'fi
 import { auth, db, googleProvider } from '../firebase';
 import { keyOf } from './cap';
 import { normTeam } from './names';
+import { mergeLive, useDunkestLive } from './dunkestLive';
 
 const DataCtx = createContext(null);
 
@@ -66,7 +67,12 @@ export function DataProvider({ children }) {
   const live = useLive(useMemo(() => doc(db, 'league', 'live'), []));
   // finestre di blocco formazioni (le stesse che usano le regole Firestore)
   const lock = useLive(useMemo(() => doc(db, 'league', 'lock'), []));
+  // calendario e stato turni anche direttamente da Dunkest (solo app, non nei test E2E): sempre aggiornati
+  const direct = useDunkestLive(!!user && !e2e);
   const h2hPublic = useLive(useMemo(() => doc(db, 'league', 'h2h_public'), []));
+  // infortuni (CBS) e difese NBA per ruolo: scheda giocatore da fantallenatore
+  const injuriesDoc = useLive(useMemo(() => (user ? doc(db, 'league', 'injuries') : null), [user]));
+  const defenseDoc = useLive(useMemo(() => (user ? doc(db, 'league', 'defense') : null), [user]));
   // giocatori (≈500, a blocchi): solo per chi è entrato, la landing pubblica non li usa
   const playersCol = useLive(useMemo(() => (user ? collection(db, 'players') : null), [user]));
   // ritorno dal login con redirect (app installata su iPhone): gli errori finiscono in console invece di sparire
@@ -104,9 +110,15 @@ export function DataProvider({ children }) {
         liveMatchday: (h2hPublic.data.current || []).map((m) => ({ home: teamName(m.home), hs: m.hs ?? 0, away: teamName(m.away), as: m.as ?? 0 })),
       } : standings.data,
       records: records.data ? unpackRows(records.data) : records.data,
-      live: live.data,
+      live: mergeLive(live.data, direct),
       lock: lock.data,
       h2hPublic: h2hPublic.data,
+      injuries: Object.fromEntries((injuriesDoc.data?.rows || []).map((r) => {
+        const [name, team, injury, status, updated, out] = r.split('|');
+        return [keyOf(name), { name, team, injury, status, updated, out: out === '1' }];
+      })),
+      injuriesAt: injuriesDoc.data?.updatedAt || null,
+      defense: defenseDoc.data?.teams || {},
       players,
       playersMeta,
       playerByKey: byKey,
@@ -119,9 +131,10 @@ export function DataProvider({ children }) {
         }
       },
       e2e,
-      signOut: () => (e2e ? (localStorage.removeItem('mcc-e2e'), window.location.assign('/')) : signOut(auth)),
+      // all'uscita il dispositivo smette di ricevere i promemoria della squadra (il token è legato all'utente)
+      signOut: () => (e2e ? (localStorage.removeItem('mcc-e2e'), window.location.assign('/')) : import('./push').then((m) => m.disablePush()).catch(() => {}).then(() => signOut(auth))),
     };
-  }, [e2e, user, profile, admins.data, config, franchises, standings.data, records.data, live.data, h2hPublic.data, playersCol.data, lock.data]);
+  }, [e2e, user, profile, admins.data, config, franchises, standings.data, records.data, live.data, direct, h2hPublic.data, playersCol.data, lock.data, injuriesDoc.data, defenseDoc.data]);
 
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

@@ -22,9 +22,27 @@ function useCol(name) {
   return rows;
 }
 
+// Salute del sync Dunkest: quando ha scritto l'ultima volta (league/lock viene riscritto a ogni sync)
+function SyncHealth({ lock, playersMeta }) {
+  const t = lock?.updatedAt?.toMillis ? lock.updatedAt.toMillis() : null;
+  const p = playersMeta?.updatedAt?.toMillis ? playersMeta.updatedAt.toMillis() : null;
+  if (!t) return null;
+  const mins = Math.round((Date.now() - t) / 60e3);
+  const tone = mins <= 30 ? 'ok' : mins <= 120 ? 'warn' : 'bad';
+  const ago = (m) => (m < 60 ? `${m} min fa` : `${Math.floor(m / 60)} h ${m % 60} min fa`);
+  return (
+    <div className={`lu-status ${tone}`} style={{ boxShadow: 'none' }}>
+      <div>
+        <b>Sync Dunkest: ultimo aggiornamento {ago(mins)}</b>
+        <span>Calendario, blocco formazioni e punti live{p ? ` · giocatori e crediti ${ago(Math.round((Date.now() - p) / 60e3))}` : ''}. {tone === 'ok' ? 'Tutto regolare.' : 'In ritardo: l\'app legge comunque calendario e turni direttamente da Dunkest e il blocco formazioni si chiude e riapre da solo agli orari previsti. Puoi avviarlo a mano da GitHub → Actions → Sync Dunkest → Run workflow.'}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function Admin() {
   const data = useData();
-  const { franchises, franchiseById, config, standings, players, playersMeta, owners, live, h2hPublic } = data;
+  const { franchises, franchiseById, config, standings, players, playersMeta, owners, live, h2hPublic, lock } = data;
   const [tab, setTab] = useState('users');
   const [msg, setMsg] = useState(null);
   const ok = (m = 'Salvato ✓') => { setMsg(typeof m === 'string' ? `${m} ✓` : 'Salvato ✓'); setTimeout(() => setMsg(null), 2500); };
@@ -39,6 +57,7 @@ export default function Admin() {
         {msg && <span className="pill warn">{msg}</span>}
       </div>
       <TokenAlert />
+      <SyncHealth lock={lock} playersMeta={playersMeta} />
       <div className="tabs">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'users' && <Users users={users} franchises={franchises} ok={ok} fail={fail} />}

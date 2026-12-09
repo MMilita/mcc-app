@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
-import { CONTRACT_KINDS, contractKind, cutCharge, isRookieScale, keyOf } from '../lib/cap';
+import { CONTRACT_KINDS, capSummary, contractKind, cutCharge, isRookieScale, keyOf } from '../lib/cap';
 import { ContractLegend, FranchiseLogo, RoleTag, Spinner, franchiseColors } from '../components/ui';
 import { CapCard } from './Home';
 import TeamMatches, { LastLineupButton } from '../components/TeamMatches';
@@ -30,9 +30,10 @@ export default function Franchise() {
           <LastLineupButton franchise={f} />
         </div>
       </section>
+      <CapCard franchise={f} />
       <div className="card table-wrap">
-        <div className="pad" style={{ paddingBottom: 0 }}><h3>Contratti</h3></div>
-        <table>
+        <div className="pad row between" style={{ paddingBottom: 0 }}><h3>Contratti</h3><span className="small muted only-sm">scorri per le stagioni →</span></div>
+        <table className="contracts">
           <thead><tr><th></th><th>Giocatore</th>{SEASONS.map((s) => <th key={s} className="num">{s.slice(2, 4)}/{s.slice(7)}</th>)}<th>PDK</th></tr></thead>
           <tbody>
             {roster.map((p) => (
@@ -52,10 +53,19 @@ export default function Franchise() {
               </tr>
             ))}
           </tbody>
+          <tfoot>
+            <tr>
+              <td /><td><b>Totale cap</b></td>
+              {SEASONS.map((s) => {
+                const tot = capSummary(f, s).total; // contratti + tagliati + Injury List, come il riquadro del cap
+                return <td key={s} className="num"><b>{tot ? fmt(tot) : ''}</b></td>;
+              })}
+              <td />
+            </tr>
+          </tfoot>
         </table>
         <div className="pad" style={{ paddingTop: 10 }}><ContractLegend /></div>
       </div>
-      <CapCard franchise={f} />
       <TeamMatches franchise={f} />
       {f.names?.length > 0 && (
         <div className="card pad"><h3>Storia</h3><ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{f.names.map((n) => <li key={n}>{n}</li>)}</ul></div>

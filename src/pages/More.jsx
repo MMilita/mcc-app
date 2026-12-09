@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData } from '../lib/data';
+import { disablePush, enablePush, pushState, pushSupport } from '../lib/push';
 
 const RULES = [
   ['Rosa', 'Minimo 10 giocatori (4 G, 4 A, 2 C), massimo 15. Dei 5 extra non più di 3 dello stesso ruolo. Almeno un rookie sempre a roster.'],
@@ -14,6 +15,36 @@ const RULES = [
   ['Calendario', 'RS ottobre-febbraio con In-Season Tournament nel girone di ritorno. 1ª-6ª ai Playoff, 7ª-10ª Play-In, 11ª-16ª Playout. Fattore campo 15 punti.'],
   ['Premi', 'MVP, ROY, 6MOY, DPOY, MIP, Clutch: 16 € a premio alla franchigia che ha il giocatore a roster.'],
 ];
+
+// Promemoria formazione: notifica qualche ora prima del blocco se la formazione della giornata non è salvata
+function PushCard() {
+  const { user, myFranchiseId, e2e } = useData();
+  const [state, setState] = useState(() => pushState());
+  const [support, setSupport] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { pushSupport().then(setSupport); }, []);
+  if (!myFranchiseId) return null;
+  const on = state === 'on';
+  const toggle = async () => {
+    setBusy(true); setMsg('');
+    try {
+      if (e2e) { setState(on ? 'default' : 'on'); return; }
+      if (on) { await disablePush(); setState('default'); setMsg('Promemoria disattivati su questo dispositivo.'); }
+      else { await enablePush(user, myFranchiseId); setState('on'); setMsg('Fatto: riceverai un avviso circa 3 ore prima del blocco se la formazione non è salvata.'); }
+    } catch (e) { setMsg(e.message || String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card pad">
+      <div className="row between" style={{ gap: 12 }}>
+        <div><h3>Promemoria formazione</h3><div className="small muted">Notifica sul telefono se la formazione della giornata non è ancora salvata, circa 3 ore prima che si blocchi.</div></div>
+        {support?.ok !== false && <button className={`btn sm ${on ? 'ghost' : ''}`} onClick={toggle} disabled={busy || !support}>{on ? 'Disattiva' : 'Attiva'}</button>}
+      </div>
+      {support && !support.ok && <p className="small" style={{ margin: '8px 0 0' }}>{support.why}</p>}
+      {msg && <p className="small" role="status" style={{ margin: '8px 0 0', fontWeight: 600 }}>{msg}</p>}
+    </div>
+  );
+}
 
 export default function More() {
   const { user, signOut, isAdmin } = useData();
@@ -29,9 +60,11 @@ export default function More() {
     <div className="grid">
       <h2>Altro</h2>
       <div className="card pad row between">
-        <div className="row">{user?.photoURL && <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" />}<div><b>{user?.displayName}</b><div className="small muted">{user?.email}</div></div></div>
+        <div className="row" style={{ minWidth: 0 }}>{user?.photoURL && <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" />}<div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b>{user?.displayName}</b><div className="small muted">{user?.email}</div></div></div>
         <button className="btn sm ghost" onClick={signOut}>Esci</button>
       </div>
+
+      <PushCard />
 
       <Link to="/app/installa" className="card pad row between" style={{ textDecoration: 'none' }}>
         <div><h3>Installa l'app</h3><div className="small muted">iPhone e Android, con QR code da condividere nel gruppo</div></div>

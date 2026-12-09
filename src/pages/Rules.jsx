@@ -5,6 +5,10 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Spinner } from '../components/ui';
 
+// indirizzi web nel testo: link cliccabili (e mai più larghi dello schermo)
+const linkify = (t) => String(t).split(/(https?:\/\/[^\s<]*[^\s<.,;:!?)\]])/g).map((part, k) => (/^https?:\/\//.test(part)
+  ? <a key={k} href={part} target="_blank" rel="noopener noreferrer" className="rules-url">{part}</a> : part));
+
 export function useRules() {
   const [rules, setRules] = useState(undefined);
   useEffect(() => onSnapshot(doc(db, 'league', 'rules'), (s) => setRules(s.data() || null), () => setRules(null)), []);
@@ -31,8 +35,8 @@ function Body({ text }) {
     const bullet = b.match(/^(?:[•-]\s*)(.*)$/s);
     if (bullet || /^\d+°\s+Classificato/.test(b)) { (list ||= []).push(bullet ? bullet[1] : b); return; }
     flush();
-    if (/^(Es\.|Esempio)/i.test(b)) out.push(<p key={i} className="rules-ex">{b}</p>);
-    else out.push(<p key={i}>{b}</p>);
+    if (/^(Es\.|Esempio)/i.test(b)) out.push(<p key={i} className="rules-ex">{linkify(b)}</p>);
+    else out.push(<p key={i}>{linkify(b)}</p>);
   });
   flush();
   return <>{out}</>;

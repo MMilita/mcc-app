@@ -47,7 +47,7 @@ export default function Rosters({ franchises, franchiseById, players, owners, ok
   const setSalary = (p, v) => (v === '' || !Number.isFinite(+v) ? undefined : write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, salaries: { ...x.salaries, [SEASON_KEY]: +v } } : x)) }));
   const setRole = (p, v) => write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, role: v } : x)) });
   // tipo di contratto: rookie forza la Rookie Scale anche con meno di 4 stagioni, RFA = rifirma annuale (art. 4.7)
-  const setType = (p, t) => write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, rookie: t === 'rookie', rfa: t === 'rfa' ? SEASON_KEY : false } : x)) }, `${p.name}: contratto ${CONTRACT_KINDS[t === 'rookie' ? 'rookie' : t].replace(' · anni garantiti', '')}`);
+  const setType = (p, t) => write({ roster: f.roster.map((x) => (x.name === p.name ? (t === 'rfa' ? { ...x, rfa: SEASON_KEY } : { ...x, rookie: t === 'rookie', rfa: false }) : x)) }, `${p.name}: contratto ${CONTRACT_KINDS[t === 'rookie' ? 'rookie' : t].replace(' · anni garantiti', '')}`);
   const sign = () => {
     const dk = players.find((p) => p.name === add.name);
     if (!dk) return;

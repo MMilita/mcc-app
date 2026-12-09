@@ -55,7 +55,7 @@ function Shell() {
           <span className="tcell small" style={{ opacity: 0.9 }}>{team && <FranchiseLogo f={team} size={26} />}{team?.name || 'Milano City Championship'}</span>
           <div className="who">
             {isAdmin && <Link to="/admin" className="pill" style={{ color: '#fff', background: 'var(--cross)', border: 0, textDecoration: 'none' }}>Admin</Link>}
-            {user?.photoURL ? <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="avatar" />}
+            <Link to="/app/altro" aria-label="Profilo e impostazioni" style={{ textDecoration: 'none' }}>{user?.photoURL ? <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" /> : <span className="avatar initials">{(user?.displayName || user?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}</span>}</Link>
           </div>
         </header>
         <main className="main"><div key={loc.pathname} className="page-in"><Suspense fallback={<Spinner />}><Outlet /></Suspense></div></main>

@@ -6,28 +6,32 @@ import { FranchiseLogo } from '../components/ui';
 import { awardsTable } from '../lib/awards';
 import LeagueCalendar from '../components/LeagueCalendar';
 import Tournaments from '../components/Tournaments';
+import MatchdaySummary from '../components/MatchdaySummary';
 
 export default function League() {
-  const { standings, franchises, franchiseById, records } = useData();
-  const [params] = useSearchParams();
-  const [tab, setTab] = useState(params.get('tab') || 'classifica'); // es. /app/lega?tab=tornei dalla landing
+  const { standings, franchises, franchiseById, records, myFranchiseId } = useData();
+  const [params, setParams] = useSearchParams();
+  // la scheda sta nell'indirizzo (es. /app/lega?tab=tornei dalla landing): tornando indietro si ritrova la stessa
+  const [tab, setTabState] = useState(params.get('tab') || 'classifica');
+  const setTab = (k) => { setTabState(k); setParams(k === 'classifica' ? {} : { tab: k }, { replace: true }); };
+  const zone = (i) => (i < 6 ? 'z-po' : i < 10 ? 'z-pi' : 'z-out');
   const byName = Object.fromEntries(franchises.map((f) => [f.name, f]));
   return (
     <div className="grid">
       <h2>Lega</h2>
       <div className="tabs">
-        {[['classifica', 'Classifica'], ['calendario', 'Calendario'], ['tornei', 'Tornei'], ['cap', 'Salary cap'], ['premi', 'Premi'], ['record', 'Record']].map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
+        {[['classifica', 'Classifica'], ['giornata', 'Riepilogo giornata'], ['calendario', 'Calendario'], ['tornei', 'Tornei'], ['cap', 'Salary cap'], ['premi', 'Premi'], ['record', 'Record']].map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={(e) => { setTab(k); e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); }}>{l}</button>)}
       </div>
 
       {tab === 'classifica' && (
         <div className="card table-wrap">
-          <table>
+          <table className="standings">
             <thead><tr><th>#</th><th>Franchigia</th><th>W-L</th><th>FPT</th></tr></thead>
             <tbody>
               {(standings?.rows || []).map((r, i) => {
                 const f = byName[r.team];
                 return (
-                  <tr key={r.team}>
+                  <tr key={r.team} className={`${zone(i)} ${f && f.id === myFranchiseId ? 'me' : ''}`}>
                     <td className="num muted">{i + 1}</td>
                     <td><span className="tcell"><FranchiseLogo f={f} size={30} /><span>{f ? <Link to={`/app/franchigia/${f.id}`} style={{ fontWeight: 700, textDecoration: 'none' }}>{r.team}</Link> : r.team}<small className="muted">{f?.gm}</small></span></span></td>
                     <td className="num">{r.w}-{r.l}</td>
@@ -37,10 +41,11 @@ export default function League() {
               })}
             </tbody>
           </table>
-          <p className="small muted" style={{ padding: '4px 12px 12px', margin: 0 }}>Giornata {standings?.matchday} · 1ª-6ª Playoff · 7ª-10ª Play-In · 11ª-16ª Playout</p>
+          <p className="small muted st-legend" style={{ padding: '4px 12px 12px', margin: 0 }}>Giornata {standings?.matchday} · <i className="z-po" />1ª-6ª Playoff · <i className="z-pi" />7ª-10ª Play-In · <i className="z-out" />11ª-16ª Playout</p>
         </div>
       )}
 
+      {tab === 'giornata' && <MatchdaySummary />}
       {tab === 'calendario' && <LeagueCalendar />}
       {tab === 'tornei' && <Tournaments />}
 

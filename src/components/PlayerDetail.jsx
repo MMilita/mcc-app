@@ -4,6 +4,68 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { fmtDay, fmtTime } from '../lib/timing';
+import { keyOf } from '../lib/cap';
+import { backToBack, formOf, injuryIt, matchupOf, minutesOf, statusIt, vsOpp } from '../lib/scouting';
+
+const ROLE_NAME = { G: 'guardie', A: 'ali', C: 'centri' };
+// profilo Dunkest letto dal vivo (infortunato, on fire, partito dalla panchina): più fresco del sync
+const fkCache = {};
+function useDunkestProfile(fk) {
+  const [p, setP] = useState(null);
+  useEffect(() => {
+    if (!fk) return undefined;
+    let alive = true;
+    const load = fkCache[fk] || (fkCache[fk] = fetch(`https://fantaking-api.dunkest.com/api/v1/players/${fk}/profile?league=1&lang=it`)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => j?.data || null).catch(() => null));
+    load.then((d) => alive && setP(d));
+    return () => { alive = false; };
+  }, [fk]);
+  return p;
+}
+
+// Riquadro "da fantallenatore": gioca? è in forma? contro chi? quante partite in questa giornata?
+function Scouting({ player, games, next }) {
+  const { injuries, defense, live } = useData();
+  const prof = useDunkestProfile(player.fk);
+  const inj = injuries?.[keyOf(player.name)];
+  const dkInjured = prof ? !!prof.is_injured : !!player.injured;
+  const onFire = prof ? !!prof.is_on_fire : !!player.onFire;
+  const form = formOf(games, player.pdk);
+  const mins = minutesOf(games, player.min);
+  const g0 = next[0];
+  const mu = g0 ? matchupOf(defense, g0.opp, player.pos) : null;
+  const prev = g0 ? vsOpp(games, g0.opp) : null;
+  const b2b = g0 ? backToBack(live, player.team, g0.t) : false;
+  const curMd = live?.schedule?.number;
+  const leftInMd = next.filter((g) => g.md === curMd).length;
+  const avail = inj
+    ? { tone: inj.out ? 'bad' : 'warn', title: inj.out ? 'Non disponibile' : 'In dubbio', text: `${injuryIt(inj.injury)} · ${statusIt(inj.status)}${inj.updated ? ` (agg. ${inj.updated.replace(/^\w+, /, '')})` : ''}` }
+    : dkInjured ? { tone: 'warn', title: 'Segnalato infortunato su Dunkest', text: 'nessun dettaglio nel report infortuni' }
+      : { tone: 'ok', title: 'Disponibile', text: 'nessun problema nel report infortuni' };
+  return (
+    <section className="scout" aria-label="Situazione del giocatore">
+      <div className={`sc-item ${avail.tone}`}><b>{avail.title}</b><span>{avail.text}</span></div>
+      {form && (
+        <div className={`sc-item ${form.tone}`}>
+          <b>{form.label}{onFire ? ' 🔥' : ''}</b>
+          <span>ultime 5: {fmt(form.l5, 1)} FPT contro {fmt(form.base, 1)} di media ({form.diff >= 0 ? '+' : ''}{fmt(form.diff * 100, 0)}%){mins ? ` · ${fmt(mins.m5, 0)}' a partita, ${mins.label}` : ''}{player.gp ? ` · titolare ${player.gs} su ${player.gp}` : ''}</span>
+        </div>
+      )}
+      {g0 ? (
+        <div className={`sc-item ${mu?.tone || ''}`}>
+          <b>{mu ? mu.label : 'Prossima partita'}: {g0.home ? 'vs' : '@'} {g0.opp}</b>
+          <span>
+            {fmtDay(g0.t)} {fmtTime(g0.t)}
+            {mu ? ` · ${g0.opp} concede ${fmt(mu.avg, 1)} FPT alle ${ROLE_NAME[player.pos] || 'stesso ruolo'} (${mu.rank}ª su ${mu.n} per punti concessi)` : ''}
+            {prev ? ` · contro di loro ${fmt(prev.avg, 1)} FPT in ${prev.n} ${prev.n === 1 ? 'partita' : 'partite'}` : ''}
+            {b2b ? ' · seconda partita in due giorni (back-to-back): occhio ai minuti' : ''}
+          </span>
+        </div>
+      ) : <div className="sc-item"><b>Nessuna partita in programma</b><span>la sua squadra non gioca nelle giornate già pubblicate</span></div>}
+      {curMd != null && <div className="sc-item"><b>{leftInMd ? `Ancora ${leftInMd} ${leftInMd === 1 ? 'turno' : 'turni'} in G${curMd}` : `Nessun turno rimasto in G${curMd}`}</b><span>{leftInMd ? 'partite della sua squadra ancora da giocare in questa giornata' : 'la sua squadra torna in campo nella prossima giornata'}</span></div>}
+    </section>
+  );
+}
 
 const cache = {};
 export function usePlayerLog(id) {
@@ -95,6 +157,7 @@ export default function PlayerDetail({ player }) {
       </div>
       {tab === 'info' ? (
         <div className="grid" style={{ gap: 14 }}>
+          <Scouting player={player} games={games} next={next} />
           <section>
             <h3 className="pd-h">Prossime partite</h3>
             {next.length ? (

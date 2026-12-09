@@ -43,22 +43,23 @@ export default function Players() {
           <span className="muted"><Icon.search /></span>
           <input placeholder="Cerca giocatore o squadra (es. NOP)" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="filters">
+        <div className="filters one-line">
           {['G', 'A', 'C'].map((r) => <button key={r} className={`fbtn ${roles.includes(r) ? 'on' : ''}`} onClick={() => setRoles((x) => (x.includes(r) ? x.filter((y) => y !== r) : [...x, r]))}>{r}</button>)}
-          <span style={{ width: 8 }} />
+          <span className="f-sep" aria-hidden="true" />
           {[['free', 'Liberi'], ['owned', 'A contratto'], ['all', 'Tutti']].map(([k, l]) => <button key={k} className={`fbtn ${own === k ? 'on' : ''}`} onClick={() => setOwn(k)}>{l}</button>)}
         </div>
-        <div className="row" style={{ flexWrap: 'wrap' }}>
-          <label className="small muted">Ordina</label>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ width: 'auto' }}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-          <label className="small muted" style={{ marginLeft: 8 }}>CR max {maxCr}</label>
-          <input type="range" min="4" max="40" step="0.5" value={maxCr} onChange={(e) => setMaxCr(+e.target.value)} style={{ width: 140, padding: 0 }} />
+        <div className="f-row2">
+          <label className="small muted">Ordina <select aria-label="Ordina per" value={sort} onChange={(e) => setSort(e.target.value)} style={{ width: 'auto', padding: '6px 8px' }}>{Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="small muted f-cr">CR max <b className="num">{fmt(maxCr)}</b>
+            <input aria-label="Crediti massimi" type="range" min="4" max="40" step="0.5" value={maxCr} onChange={(e) => setMaxCr(+e.target.value)} />
+          </label>
         </div>
+        <div className="small muted">{list.length} giocatori{list.length > 200 ? ' · mostrati i primi 200, usa i filtri per restringere' : ''}{(roles.length || own !== 'free' || maxCr < 40 || q) ? <> · <button className="linkbtn" onClick={() => { setRoles([]); setOwn('free'); setMaxCr(40); setQ(''); }}>azzera filtri</button></> : null}</div>
       </div>
 
       <div className="plist">
         {list.slice(0, 200).map((p) => (
-          <div key={p.id} className={`prow ${p.owner && own === 'all' ? 'owned' : ''}`} onClick={() => setSel(p)}>
+          <div key={p.id} className={`prow ${p.owner && own === 'all' ? 'owned' : ''}`} role="button" tabIndex={0} onClick={() => setSel(p)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setSel(p))}>
             <Jersey team={p.team} number={p.num} className="jersey" />
             <div style={{ minWidth: 0 }}>
               <div className="nm" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}><RoleTag role={p.pos} /> {p.last.toUpperCase()} <span>{p.first}</span></div>

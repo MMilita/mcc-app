@@ -12,7 +12,7 @@ import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from 'fireba
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
 import { keyOf, salaryOf } from '../lib/cap';
-import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, matchFor, matchdayState, roundWindows, turnLocked } from '../lib/timing';
+import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, lockInfo, matchFor, matchdayState, roundWindows, turnLocked } from '../lib/timing';
 import { FranchiseLogo, Icon, Jersey, RoleTag, Sheet, Spinner } from '../components/ui';
 import PlayerDetail from '../components/PlayerDetail';
 
@@ -81,7 +81,7 @@ function PCard({ p, slot, label, isCaptain, onClick, onPointerDown, state, showC
   const cls = ['pcard', state].filter(Boolean).join(' ');
   if (!p) {
     return (
-      <div className={`${cls} empty`} data-slot={slot} onClick={onClick} role="button" tabIndex={0}>
+      <div className={`${cls} empty`} data-slot={slot} onClick={onClick} onKeyDown={(e) => { if (onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(e); } }} role="button" tabIndex={0}>
         <div className="add">＋<br />{label}</div>
       </div>
     );
@@ -98,7 +98,7 @@ function PCard({ p, slot, label, isCaptain, onClick, onPointerDown, state, showC
   else if (p.match) meta = <div style={{ gridColumn: '1 / -1' }}><b>T{p.match.round} <span style={{ fontSize: 11 }}>{p.match.home ? 'vs' : '@'}</span> {p.match.opp}</b><small>{fmtDay(p.match.startedAt)} {fmtTime(p.match.startedAt)}</small></div>;
   else meta = <div style={{ gridColumn: '1 / -1' }}><b>{fmt(p.pdk)}</b><small>PDK</small></div>;
   return (
-    <div className={cls} data-slot={slot} onClick={onClick} onPointerDown={onPointerDown} role="button" tabIndex={0}>
+    <div className={cls} data-slot={slot} onClick={onClick} onKeyDown={(e) => { if (onClick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onClick(e); } }} onPointerDown={onPointerDown} role="button" tabIndex={0}>
       {isCaptain && <span className="cbadge">C</span>}
       {p.injured && <span className="flag inj">+</span>}
       {!p.injured && p.dk && p.dk.gs === 0 && p.dk.gp > 0 && <span className="flag bench" title="Parte dalla panchina">▬</span>}
@@ -138,6 +138,9 @@ export default function Lineup() {
     : lock ? now >= ms(lock.from) && now < ms(lock.until) || now >= ms(lock.nextFrom) : null;
   const mdLocked = e2e ? localStorage.getItem('mcc-e2e-locked') === '1' : serverLocked ?? (!upcoming && !!turnLocked(schedule, now));
   const canEdit = owns && !mdLocked;
+  const li = e2e ? null : lockInfo(lock, now);
+  const lockAt = li?.next ?? mdState.countdownTo ?? null;
+  const when = (t) => `${fmtDay(new Date(t).toISOString())} alle ${fmtTime(new Date(t).toISOString())}`;
 
   const roster = useMemo(() => (f?.roster || [])
     .filter((p) => ['G', 'A', 'C'].includes(p.role) && salaryOf(p) > 0)
@@ -172,12 +175,14 @@ export default function Lineup() {
   const dragRef = useRef(null);
   const dragOver = useRef({});
   const suppressClick = useRef(false);
+  const [pending, setPending] = useState(false);
 
   useEffect(() => {
     if (!fid) return undefined;
     setSaved(undefined);
     if (e2e) { let v = null; try { v = JSON.parse(localStorage.getItem(`mcc-e2e-lineup-${fid}`)); } catch { /* */ } setSaved(v); return undefined; }
-    return onSnapshot(doc(db, 'lineups', fid), (s) => setSaved(s.exists() ? s.data() : null), () => setSaved(null));
+    // hasPendingWrites: salvata solo sul telefono (offline), non ancora arrivata al server
+    return onSnapshot(doc(db, 'lineups', fid), { includeMetadataChanges: true }, (s) => { setSaved(s.exists() ? s.data() : null); setPending(s.metadata.hasPendingWrites); }, () => setSaved(null));
   }, [fid, e2e]);
 
   const rosterNames = useMemo(() => roster.map((p) => p.name).join('|'), [roster]);
@@ -352,8 +357,13 @@ export default function Lineup() {
       batch.set(doc(db, 'lineups', fid), { ...l, matchday: md, updatedAt: serverTimestamp(), updatedBy: user.displayName || 'GM' });
       batch.set(doc(collection(db, 'lineups', fid, 'history')), { ...l, matchday: md, savedAt: serverTimestamp(), by: user.uid });
       await batch.commit();
-      flash('Formazione salvata ✓');
-    } catch (e) { flash(`Errore: ${e.code || e.message}`); }
+      flash(`Formazione salvata ✓ alle ${new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`);
+    } catch (e) {
+      // le regole Firestore rifiutano solo a turno in corso: messaggio comprensibile invece del codice tecnico
+      if (e.code === 'permission-denied') flash('Turno in corso: la formazione si potrà salvare a turno concluso. Le modifiche restano qui finché non salvi.', 5000);
+      else if (e.code === 'unavailable') flash('Connessione assente: riprova appena torni online.', 4000);
+      else flash(`Errore nel salvataggio (${e.code || e.message}): riprova.`, 4000);
+    }
   }
   function share() {
     const nm = (n) => (n ? `${n}${n === l.captain ? ' (C)' : ''}` : '—');
@@ -455,8 +465,12 @@ export default function Lineup() {
         <span className="tcell" style={{ minWidth: 0 }}><FranchiseLogo f={f} size={40} /><select aria-label="Franchigia" value={fid} onChange={(e) => nav(`/app/formazione/${e.target.value}`)} style={{ width: 'auto', maxWidth: '100%' }}>
           {franchises.map((x) => <option key={x.id} value={x.id}>{x.name}{x.id === myFranchiseId ? ' (tu)' : ''}</option>)}
         </select></span>
-        {mdLocked && owns ? <span className="pill bad">Turno in corso: formazione bloccata</span> : !canEdit && <span className="pill">Sola lettura</span>}
+        {!owns && <span className="pill">Sola lettura</span>}
       </div>
+      {owns && (mdLocked
+        ? <div className="lock-note bad" role="status"><b>Turno in corso: formazione bloccata</b>{li?.until ? <span> · si riapre entro {when(li.until)}, prima se Dunkest chiude il turno</span> : null}</div>
+        : lockAt ? <div className="lock-note ok" role="status"><b>Formazione modificabile</b><span> · si blocca {when(lockAt)} (tra {countdown(lockAt, now)})</span></div> : null)}
+      {pending && <div className="lock-note bad" role="status"><b>Formazione in attesa di invio</b><span> · sei offline o la rete è lenta: sarà salvata solo quando arriva al server. Tieni l'app aperta finché questo avviso non sparisce.</span></div>}
       {dirty && <div className="unsaved">{saved ? '● Modifiche non salvate' : '● Formazione proposta: premi Salva per confermarla'}</div>}
 
       <div className="lu-layout">
@@ -467,7 +481,7 @@ export default function Lineup() {
               <div><b>{mdState.round}/{mdState.total || live?.matchday?.numRounds || '–'}</b><small>TURNO</small></div>
               <div>
                 {!mdLocked && !mdState.ended ? <span className="badge-open">{mdState.open ? mdState.label : 'Sost. Aperte'}</span> : <span className="badge-closed">{mdLocked && mdState.open ? 'Bloccata' : mdState.label}</span>}
-                <small style={{ display: 'block', marginTop: 3 }}>{mdState.countdownTo && !mdLocked ? countdown(mdState.countdownTo, now) : formation}</small>
+                <small style={{ display: 'block', marginTop: 3 }}>{lockAt && !mdLocked ? countdown(lockAt, now) : formation}</small>
               </div>
             </div>
             <div className="bot">

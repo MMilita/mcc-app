@@ -4,7 +4,8 @@
 //    punti Dunkest di ogni giocatore per turno      → league/live
 // Gira da GitHub Actions (vedi .github/workflows/sync.yml).
 import { commit, getDocData } from './firestore.mjs';
-import { fantakingProfiles, nameKey } from './mcc/sources.mjs';
+import { sendReminders } from './push-reminders.mjs';
+import { cbsInjuries, fantakingProfiles, nameKey } from './mcc/sources.mjs';
 
 const SEASON_ID = process.env.DUNKEST_SEASON_ID || '29'; // NBA 2026/27 (stats dunkest.com)
 const LEAGUE_ID = 1; // NBA su fantaking-api
@@ -24,10 +25,20 @@ function statsUrl(extra = {}) {
   return p;
 }
 
-async function getJson(url) {
-  const res = await fetch(url, { headers: UA });
-  if (!res.ok) throw new Error(`${url} → ${res.status}`);
-  return res.json();
+// Dunkest/ESPN ogni tanto rispondono lenti o con 5xx/429: 4 tentativi con attesa crescente e timeout di 20s
+async function getJson(url, tries = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20_000) });
+      if (res.ok) return await res.json();
+      const err = new Error(`${url} → ${res.status}`);
+      if (res.status < 500 && res.status !== 429) throw Object.assign(err, { fatal: true });
+      throw err;
+    } catch (e) {
+      if (e.fatal || i >= tries) throw e;
+      await new Promise((r) => setTimeout(r, 1500 * 2 ** (i - 1)));
+    }
+  }
 }
 
 // numeri di maglia dai roster pubblici ESPN (1 chiamata per squadra, solo nel sync giornaliero)
@@ -67,7 +78,7 @@ async function profileOnlyPlayers(players, jerseys) {
     };
   });
   console.log(`Profili fantaking: ${profiles.length} NBA (${full ? 'scansione completa' : 'ID noti + coda'}, ultimo ID ${lastId}), ${list.length} senza partite aggiunti`);
-  return { list, docs: [{ path: FK_INDEX, data: { ids: profiles.map((p) => Number(p.id)), lastId, fullScanDay: full ? today : idx.fullScanDay, updatedAt: new Date() } }] };
+  return { list, profiles, docs: [{ path: FK_INDEX, data: { ids: profiles.map((p) => Number(p.id)), lastId, fullScanDay: full ? today : idx.fullScanDay, updatedAt: new Date() } }] };
 }
 
 async function syncPlayers() {
@@ -85,7 +96,13 @@ async function syncPlayers() {
   // La tabella stats contiene solo chi è già sceso in campo: infortunati, nuovi tesserati e scambiati senza
   // partite (es. Claxton, Lively, Carrington a dicembre) mancherebbero. Li aggiungo dai profili pubblici
   // fantaking = listone completo dell'app Dunkest (crediti, squadra, ruolo, infortunio), senza statistiche.
-  const extra = await profileOnlyPlayers(players, jerseys).catch((e) => { console.warn('Profili fantaking non disponibili:', e.message); return { list: [], docs: [] }; });
+  const extra = await profileOnlyPlayers(players, jerseys).catch((e) => { console.warn('Profili fantaking non disponibili:', e.message); return { list: [], profiles: [], docs: [] }; });
+  // stato Dunkest di ogni giocatore (ID profilo per la lettura live dall'app, infortunato, "on fire", in panchina)
+  const prof = new Map(extra.profiles.map((p) => [nameKey(`${p.first_name} ${p.last_name}`), p]));
+  for (const pl of players) {
+    const p = prof.get(nameKey(pl.name));
+    if (p) Object.assign(pl, { fk: Number(p.id), injured: !!p.is_injured, onFire: !!p.is_on_fire, benchStart: !!p.started_from_bench });
+  }
   players.push(...extra.list);
   const docs = [...extra.docs];
   for (let i = 0; i < players.length; i += CHUNK) docs.push({ path: `players/chunk_${i / CHUNK}`, data: { players: players.slice(i, i + CHUNK) } });
@@ -119,25 +136,28 @@ const FAR = new Date('9999-12-31T00:00:00Z');
 const TURN_MARGIN = 3.5 * 3600e3; // una partita NBA dura ~2h30, supplementari e ritardi compresi
 const EXTEND = 30 * 60e3;
 const MAX_WINDOWS = 8; // le regole Firestore controllano f0/u0 … f7/u7
-function lockWindows(current, upcoming, statusName, now = Date.now()) {
+function lockWindows(current, upcoming, statusName, now = Date.now(), curRound = null) {
   const t = (m) => new Date(m.startedAt).getTime();
-  const rounds = (s) => (s?.rounds || []).map((r) => (r.matches || []).filter((m) => m.startedAt)).filter((ms) => ms.length)
-    .map((ms) => ({ first: Math.min(...ms.map(t)), last: Math.max(...ms.map(t)), done: ms.every((m) => m.status === 'played') }));
+  const rounds = (s) => (s?.rounds || []).map((r) => ({ number: r.number, ms: (r.matches || []).filter((m) => m.startedAt) })).filter((r) => r.ms.length)
+    .map(({ number, ms }) => ({ number, first: Math.min(...ms.map(t)), last: Math.max(...ms.map(t)), done: ms.every((m) => m.status === 'played') }));
   // tra un turno e l'altro Dunkest apre le sostituzioni: i turni già iniziati sono chiusi anche se lo stato
   // delle singole partite arriva in ritardo
   const between = statusName === 'substitutions_open' || statusName === 'matchday_ended';
-  const cur = rounds(current).map((r) => ({ ...r, done: r.done || (between && r.first <= now) }));
+  // (solo i turni prima di quello che Dunkest indica come corrente: appena inizia un turno lo stato può restare
+  // "sostituzioni aperte" per qualche minuto e il turno appena partito non va sbloccato)
+  const cur = rounds(current).map((r) => ({ ...r, done: r.done || (between && r.first <= now && (statusName === 'matchday_ended' || curRound == null || r.number < curRound)) }));
   const wins = [...cur, ...rounds(upcoming)].sort((x, y) => x.first - y.first).map((r) => {
     if (r.done) return { from: r.first, until: Math.max(r.first, Math.min(now, r.last + TURN_MARGIN)), done: true };
     let until = r.last + TURN_MARGIN;
     if (r.first <= now && until < now + EXTEND) until = now + EXTEND; // ancora in corso oltre la stima
     return { from: r.first, until, done: false };
   });
-  return wins.slice(-MAX_WINDOWS);
+  // le finestre già chiuse non servono: si tengono le prime 8 ancora attive o future
+  return wins.filter((w) => w.until > now).slice(0, MAX_WINDOWS);
 }
-function lockDoc(current, upcoming, statusName) {
+function lockDoc(current, upcoming, statusName, curRound) {
   const now = Date.now();
-  const wins = lockWindows(current, upcoming, statusName, now);
+  const wins = lockWindows(current, upcoming, statusName, now, curRound);
   const data = { matchday: current?.number ?? null, nextMatchday: upcoming?.number ?? null, updatedAt: new Date(), nextFrom: FAR };
   for (let i = 0; i < MAX_WINDOWS; i++) {
     data[`f${i}`] = wins[i] ? new Date(wins[i].from) : FAR;
@@ -149,6 +169,15 @@ function lockDoc(current, upcoming, statusName) {
   data.until = open ? new Date(open.until) : FAR;
   data.round = open && !open.done ? (current?.rounds || []).findIndex((r) => r.matches?.some((m) => m.startedAt && new Date(m.startedAt).getTime() === open.from)) + 1 || null : null;
   return { path: 'league/lock', data };
+}
+
+// Infortuni (CBS Sports, aggiornati più volte al giorno): elenco pubblico per la scheda giocatore.
+// Se CBS non risponde non si scrive nulla (resta l'ultimo elenco valido).
+async function injuriesDoc() {
+  try {
+    const rows = await cbsInjuries();
+    return [{ path: 'league/injuries', data: { updatedAt: new Date(), source: 'CBS Sports', rows: rows.map((r) => [r.name, r.team, r.injury, r.status, r.updated, r.out ? 1 : 0].join('|')) } }];
+  } catch (e) { console.warn('::warning::Infortuni CBS non aggiornati:', e.message); return []; }
 }
 
 async function syncLive() {
@@ -163,6 +192,7 @@ async function syncLive() {
 
   // punti Dunkest per giocatore e per turno della giornata corrente (solo turni già iniziati)
   const points = {};
+  const tops = {};
   const now = Date.now();
   for (const r of current.rounds) {
     const started = r.matches.some((m) => new Date(m.startedAt).getTime() <= now);
@@ -171,13 +201,18 @@ async function syncLive() {
     p.append('weeks[]', String(current.number));
     p.append('rounds[]', String(r.number));
     const rows = await getJson(`https://www.dunkest.com/api/stats/table?${p}`);
+    const byTeam = {};
     for (const row of rows) {
       const id = String(row.id);
       points[id] = points[id] || {};
       points[id][`r${r.number}`] = n(row.pdk);
+      (byTeam[row.team_code] ||= []).push(row);
     }
+    // riepilogo giornata NBA: i 4 migliori al fanta di ogni squadra in quel turno → "id|cognome|pdk|min|pts|reb|ast"
+    tops[`r${r.number}`] = Object.fromEntries(Object.entries(byTeam).map(([team, list]) => [team,
+      list.sort((a, b) => n(b.pdk) - n(a.pdk)).slice(0, 4).map((x) => [x.id, x.last_name, n(x.pdk), Math.round(n(x.min)), n(x.pts), n(x.reb), n(x.ast)].join('|'))]));
   }
-  return [lockDoc(current, upcoming, statusName), {
+  return [lockDoc(current, upcoming, statusName, cfg.current_round?.number ?? null), {
     path: 'league/live',
     data: {
       updatedAt: new Date(),
@@ -188,8 +223,9 @@ async function syncLive() {
       schedule: current,
       next: upcoming,
       points,
+      tops,
     },
-  }];
+  }, ...await injuriesDoc()];
 }
 
 // Storico partita per partita di ogni giocatore (punti Dunkest e statistiche per turno) -> playerlog/c0..c7
@@ -198,6 +234,7 @@ async function syncLogs() {
   const cfg = (await getJson(`${API}/leagues/${LEAGUE_ID}/config`)).data;
   const now = Date.now();
   const logs = {};
+  const def = {};
   for (const md of cfg.matchdays.filter((m) => m.number <= cfg.current_matchday.number)) {
     const sched = (await getJson(`${API}/schedules/${cfg.current_schedule_id}/matchdays/${md.id}`)).data;
     for (const r of sched.rounds || []) {
@@ -214,23 +251,57 @@ async function syncLogs() {
       const rows = await getJson(`https://www.dunkest.com/api/stats/table?${p}`);
       for (const row of rows) {
         const o = opp[row.team_code] || ['', 0, 0];
+        // punti fanta concessi dall'avversario al ruolo (solo chi ha giocato almeno 10 minuti)
+        const role = { G: 'G', F: 'A', C: 'C' }[row.position];
+        if (o[0] && role && n(row.min) >= 10) { const d = ((def[o[0]] ||= {})[role] ||= [0, 0]); d[0] += n(row.pdk); d[1]++; }
         (logs[row.id] ||= []).push([md.number, r.number, n(row.pdk), n(row.min), n(row.pts), n(row.reb), n(row.ast), n(row.stl), n(row.blk), n(row.tov), o[0], o[1], o[2]]);
       }
     }
   }
   const chunks = Array.from({ length: 8 }, () => ({}));
   for (const [id, games] of Object.entries(logs)) chunks[Number(id) % 8][id] = games.map((g) => g.join('|'));
-  return chunks.map((c, i) => ({ path: `playerlog/c${i}`, data: { updatedAt: new Date(), logs: c } }));
+  // classifica difese per ruolo: media FPT concessa e posizione (1 = concede di più, 30 = di meno)
+  const defense = {};
+  for (const role of ['G', 'A', 'C']) {
+    const list = Object.entries(def).filter(([, d]) => d[role]?.[1]).map(([t, d]) => [t, d[role][0] / d[role][1]]).sort((a, b) => b[1] - a[1]);
+    list.forEach(([t, avg], i) => { (defense[t] ||= {})[role] = { avg: Math.round(avg * 10) / 10, rank: i + 1 }; });
+  }
+  return [...chunks.map((c, i) => ({ path: `playerlog/c${i}`, data: { updatedAt: new Date(), logs: c } })),
+    { path: 'league/defense', data: { updatedAt: new Date(), teams: defense, of: Object.keys(defense).length } }];
 }
 
 async function main() {
-  // SYNC_PLAYERS=false → solo punti live e calendario (1 documento): usato ogni 15' durante le partite
-  const withPlayers = process.env.SYNC_PLAYERS !== 'false';
+  // SYNC_PLAYERS=false → solo punti live e calendario; auto → anche giocatori se l'ultimo aggiornamento ha più di
+  // 8 ore (così un cron delle 08:30/14:30 saltato da GitHub viene recuperato dal primo sync successivo)
+  let withPlayers = process.env.SYNC_PLAYERS !== 'false';
+  if (process.env.SYNC_PLAYERS === 'auto') {
+    const meta = await getDocData('players/meta').catch(() => null);
+    const at = meta?.updatedAt ? new Date(meta.updatedAt).getTime() : 0;
+    withPlayers = Date.now() - at > 8 * 3600e3;
+  }
   // LOCK_DRY=1 → stampa solo le finestre di blocco calcolate, senza scrivere nulla (verifica locale)
-  if (process.env.LOCK_DRY) { console.log(JSON.stringify((await syncLive())[0].data, null, 1)); return; }
+  if (process.env.LOCK_DRY) {
+    const d = await syncLive();
+    console.log(JSON.stringify(d[0].data, null, 1));
+    for (const x of d.slice(1)) console.log(x.path, JSON.stringify(x.data).slice(0, 400), x.data.tops ? JSON.stringify(x.data.tops).slice(0, 400) : "");
+    return;
+  }
+  // prima calendario, blocco e punti live (la parte che serve a tutti), scritti subito; poi giocatori e storico:
+  // un errore su questi ultimi non deve far perdere l'aggiornamento live né il blocco formazioni
   const liveDocs = await syncLive();
-  const docs = [...(withPlayers ? await syncPlayers() : []), ...(withPlayers ? await syncLogs() : []), ...liveDocs];
-  await commit(docs);
+  await commit(liveDocs);
+  const docs = [...liveDocs];
+  // promemoria push a chi non ha ancora salvato la formazione (solo dalla GitHub Action, che ha il token)
+  if (process.env.FIRESTORE_TOKEN) {
+    try { console.log('Promemoria:', await sendReminders(liveDocs.find((d) => d.path === 'league/live').data, process.env.FIRESTORE_TOKEN)); } catch (e) { console.warn('::warning::Promemoria non inviati:', e.message); }
+  }
+  if (withPlayers) {
+    // giocatori e storico partite scritti separatamente: un errore sullo storico non butta via i giocatori
+    for (const [name, fn] of [['giocatori', syncPlayers], ['storico partite', syncLogs]]) {
+      try { const extra = await fn(); await commit(extra); docs.push(...extra); }
+      catch (e) { console.error(`::warning::${name} non aggiornati, riprovo al prossimo sync:`, e.message); }
+    }
+  }
   const live = liveDocs.find((d) => d.path === 'league/live').data;
   console.log(`Sync OK${withPlayers ? ' (giocatori + live)' : ' (solo live)'}: G${live.matchday.number} T${live.round?.number}/${live.matchday.numRounds} · ${live.status} · punti per ${Object.keys(live.points).length} giocatori · ${docs.length} documenti`);
 }

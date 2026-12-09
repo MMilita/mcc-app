@@ -5,12 +5,15 @@ import { Icon } from './ui';
 
 const KEY = 'mcc-seen-update';
 const seen = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+const MAX_AGE_DAYS = 7;
+// '16/11/2026' → giorni trascorsi (le novità più vecchie di una settimana non occupano più la Home)
+const ageDays = (d) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(d || ''); return m ? (Date.now() - new Date(+m[3], m[2] - 1, +m[1]).getTime()) / 864e5 : 0; };
 
 export default function UpdatesToast() {
   const { config } = useData();
   const latest = (config.updates || [])[0];
   const [hidden, setHidden] = useState(() => seen());
-  if (!latest || hidden === latest.id) return null;
+  if (!latest || hidden === latest.id || ageDays(latest.date) > MAX_AGE_DAYS) return null;
   const close = () => { try { localStorage.setItem(KEY, latest.id); } catch { /* storage non disponibile */ } setHidden(latest.id); };
   return (
     <aside className="updates-toast" role="status" aria-label="Novità dell'app">
