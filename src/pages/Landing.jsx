@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IstHome, istActive, useTournamentsConfig } from '../components/Tournaments';
 import { istGroupMds } from '../lib/tournaments';
 import { AWARD_NAMES, awardsTable, parsePalmares, trophies } from '../lib/awards';
 import { Link } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
-import { FranchiseLogo, Spinner, ZoneBadge } from '../components/ui';
+import { FranchiseLogo, Icon, Spinner, ZoneBadge } from '../components/ui';
 import { countdown, fmtDay, fmtTime, matchdayState } from '../lib/timing';
 
 const istGroupRange = (ist) => { const m = istGroupMds(ist); return `${m[0]}–${m[m.length - 1]} gironi`; };
@@ -78,6 +78,46 @@ function NavLinks({ active, className, sections }) {
   );
 }
 
+// Menu completo su telefono: tutte le sezioni della pagina + le altre pagine del sito, in un pannello a tendina.
+// Si chiude con la X, toccando fuori, con Esc o scegliendo una voce; la pagina sotto non scorre mentre è aperto.
+function MobileMenu({ open, onClose, sections, active, user }) {
+  const panel = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    panel.current?.focus({ preventScroll: true }); // focus sul pannello (non sulla X: niente anello evidenziato al tocco)
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', onKey); };
+  }, [open, onClose]);
+  if (!open) return null;
+  const go = (id) => { onClose(); setTimeout(() => smoothScrollTo(id), 60); };
+  return (
+    <div className="lp-menu" role="dialog" aria-modal="true" aria-label="Menu">
+      <button className="lp-menu-bg" aria-label="Chiudi menu" onClick={onClose} tabIndex={-1} />
+      <div className="lp-menu-panel" ref={panel} tabIndex={-1}>
+        <div className="lp-menu-head">
+          <span className="kicker" style={{ color: 'rgba(255,255,255,.6)' }}>Sezioni</span>
+          <button className="lp-menu-x" onClick={onClose} aria-label="Chiudi menu"><Icon.x /></button>
+        </div>
+        <nav className="lp-menu-list" aria-label="Sezioni della pagina">
+          {sections.map(([id, label]) => (
+            <a key={id} href={`#${id}`} className={active === id ? 'on' : ''} aria-current={active === id ? 'true' : undefined} onClick={(e) => { e.preventDefault(); go(id); }}>{label}</a>
+          ))}
+        </nav>
+        <div className="lp-menu-sep" />
+        <nav className="lp-menu-list pages" aria-label="Altre pagine">
+          <Link to="/regolamento" onClick={onClose}>Regolamento ufficiale</Link>
+          <Link to="/storico" onClick={onClose}>Storico stagioni</Link>
+          <Link to="/installa" onClick={onClose}>Installa l'app sul telefono</Link>
+        </nav>
+        <Link to={user ? '/app' : '/login'} className="btn lp-menu-cta" onClick={onClose}>{user ? 'Apri l\'app' : 'Accedi all\'app'}</Link>
+      </div>
+    </div>
+  );
+}
+
 function useNow() {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -125,6 +165,8 @@ export default function Landing() {
   const istOn = istActive(tcfg, h2hPublic?.matchday);
   const sections = useMemo(() => withIst(istOn), [istOn]);
   const { active, progressRef } = useScrollSpy(sections);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   // arrivo da un link con #sezione: scorre con lo stesso stile dopo il caricamento dei dati
   useEffect(() => {
     const id = window.location.hash.slice(1);
@@ -150,12 +192,16 @@ export default function Landing() {
               <img src="/brand/mcc-logo-240.webp" alt="" className="brandmark" /> <span>MCC</span>
             </a>
             <NavLinks active={active} sections={sections} className="lp-links" />
-            <Link to={user ? '/app' : '/login'} className="btn sm">{user ? 'Apri l\'app' : 'Accedi'}</Link>
+            <div className="lp-actions">
+              <Link to={user ? '/app' : '/login'} className="btn sm">{user ? 'Apri l\'app' : 'Accedi'}</Link>
+              <button className="lp-burger" onClick={() => setMenuOpen(true)} aria-label="Apri menu" aria-expanded={menuOpen}><Icon.menu /></button>
+            </div>
           </div>
         </nav>
         <NavLinks active={active} sections={sections} className="lp-links-mobile" />
         <div className="scroll-progress" ref={progressRef} style={{ transform: 'scaleX(0)' }} aria-hidden="true" />
       </div>
+      <MobileMenu open={menuOpen} onClose={closeMenu} sections={sections} active={active} user={user} />
 
       <header className="hero2">
         <div className="wrap hero2-in">
