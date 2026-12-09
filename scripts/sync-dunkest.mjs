@@ -111,26 +111,44 @@ function mapSchedule(md) {
 
 // Blocco formazioni (letto dalle regole Firestore): durante un turno, dalla sua prima partita fino alla chiusura
 // (tutte le partite aggiornate da Dunkest come giocate), nessuno salva la formazione; tra un turno e l'altro sì.
-// from = inizio del primo turno non ancora chiuso (o, a giornata finita, del primo turno della prossima).
-// Un turno resta chiuso finché un sync non lo vede concluso: se il sync salta, la formazione resta bloccata.
+// Ogni turno della giornata corrente e della prossima è una finestra [fN, uN) con una fine stimata
+// (ultima palla a due + TURN_MARGIN): se il sync salta per ore, il turno si riapre comunque da solo e il successivo
+// si chiude comunque all'orario giusto. Quando il sync gira, la fine si corregge: turno concluso su Dunkest →
+// si riapre subito; turno ancora aperto oltre la stima → si prolunga di EXTEND alla volta.
 const FAR = new Date('9999-12-31T00:00:00Z');
-function lockDoc(current, upcoming, statusName) {
+const TURN_MARGIN = 3.5 * 3600e3; // una partita NBA dura ~2h30, supplementari e ritardi compresi
+const EXTEND = 30 * 60e3;
+const MAX_WINDOWS = 8; // le regole Firestore controllano f0/u0 … f7/u7
+function lockWindows(current, upcoming, statusName, now = Date.now()) {
   const t = (m) => new Date(m.startedAt).getTime();
-  const firsts = (s) => (s?.rounds || []).map((r) => (r.matches || []).filter((m) => m.startedAt)).filter((ms) => ms.length)
-    .map((ms) => ({ first: Math.min(...ms.map(t)), done: ms.every((m) => m.status === 'played') }));
-  const now = Date.now();
+  const rounds = (s) => (s?.rounds || []).map((r) => (r.matches || []).filter((m) => m.startedAt)).filter((ms) => ms.length)
+    .map((ms) => ({ first: Math.min(...ms.map(t)), last: Math.max(...ms.map(t)), done: ms.every((m) => m.status === 'played') }));
   // tra un turno e l'altro Dunkest apre le sostituzioni: i turni già iniziati sono chiusi anche se lo stato
   // delle singole partite arriva in ritardo
   const between = statusName === 'substitutions_open' || statusName === 'matchday_ended';
-  const cur = firsts(current).map((r) => ({ ...r, done: r.done || (between && r.first <= now) }));
-  const nxt = firsts(upcoming);
-  const open = cur.filter((r) => !r.done).sort((x, y) => x.first - y.first)[0];
-  const nextFirst = nxt.length ? Math.min(...nxt.map((r) => r.first)) : null;
-  const from = open ? new Date(open.first) : nextFirst ? new Date(nextFirst) : FAR;
-  return { path: 'league/lock', data: {
-    matchday: current?.number ?? null, from, until: FAR, round: open ? cur.indexOf(open) + 1 : null,
-    nextMatchday: upcoming?.number ?? null, nextFrom: nextFirst ? new Date(nextFirst) : FAR, updatedAt: new Date(),
-  } };
+  const cur = rounds(current).map((r) => ({ ...r, done: r.done || (between && r.first <= now) }));
+  const wins = [...cur, ...rounds(upcoming)].sort((x, y) => x.first - y.first).map((r) => {
+    if (r.done) return { from: r.first, until: Math.max(r.first, Math.min(now, r.last + TURN_MARGIN)), done: true };
+    let until = r.last + TURN_MARGIN;
+    if (r.first <= now && until < now + EXTEND) until = now + EXTEND; // ancora in corso oltre la stima
+    return { from: r.first, until, done: false };
+  });
+  return wins.slice(-MAX_WINDOWS);
+}
+function lockDoc(current, upcoming, statusName) {
+  const now = Date.now();
+  const wins = lockWindows(current, upcoming, statusName, now);
+  const data = { matchday: current?.number ?? null, nextMatchday: upcoming?.number ?? null, updatedAt: new Date(), nextFrom: FAR };
+  for (let i = 0; i < MAX_WINDOWS; i++) {
+    data[`f${i}`] = wins[i] ? new Date(wins[i].from) : FAR;
+    data[`u${i}`] = wins[i] ? new Date(wins[i].until) : FAR;
+  }
+  // campi della versione precedente (app ancora in cache): turno aperto o prossimo
+  const open = wins.find((w) => w.until > now);
+  data.from = open ? new Date(open.from) : FAR;
+  data.until = open ? new Date(open.until) : FAR;
+  data.round = open && !open.done ? (current?.rounds || []).findIndex((r) => r.matches?.some((m) => m.startedAt && new Date(m.startedAt).getTime() === open.from)) + 1 || null : null;
+  return { path: 'league/lock', data };
 }
 
 async function syncLive() {
@@ -208,6 +226,8 @@ async function syncLogs() {
 async function main() {
   // SYNC_PLAYERS=false → solo punti live e calendario (1 documento): usato ogni 15' durante le partite
   const withPlayers = process.env.SYNC_PLAYERS !== 'false';
+  // LOCK_DRY=1 → stampa solo le finestre di blocco calcolate, senza scrivere nulla (verifica locale)
+  if (process.env.LOCK_DRY) { console.log(JSON.stringify((await syncLive())[0].data, null, 1)); return; }
   const liveDocs = await syncLive();
   const docs = [...(withPlayers ? await syncPlayers() : []), ...(withPlayers ? await syncLogs() : []), ...liveDocs];
   await commit(docs);

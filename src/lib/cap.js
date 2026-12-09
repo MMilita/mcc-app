@@ -23,12 +23,17 @@ export function seasonOfDate(iso) {
 export const isRookieScale = (p) => p?.rookie ?? Object.keys(p?.salaries || {}).length === 4;
 
 // tipo di contratto del giocatore (scelto dal Commissioner; rookie dedotto dalle 4 stagioni se non impostato)
-// RFA (art. 4.7): rifirma annuale del giocatore dichiarato Restricted Free Agent
-export const contractType = (p) => (p?.rfa ? 'rfa' : isRookieScale(p) ? 'rookie' : 'std');
+// RFA (art. 4.7): rifirma annuale del giocatore dichiarato Restricted Free Agent. Vale solo per la stagione
+// in cui è stata dichiarata (p.rfa = '2026/2027'; il vecchio valore true = stagione 2026/2027): le stagioni
+// precedenti restano col loro tipo di contratto.
+const RFA_LEGACY_SEASON = '2026/2027';
+export const rfaSeason = (p) => (!p?.rfa ? null : typeof p.rfa === 'string' ? p.rfa : RFA_LEGACY_SEASON);
+const baseType = (p) => (isRookieScale(p) ? 'rookie' : 'std');
+export const contractType = (p, season = SEASON_KEY) => (rfaSeason(p) === season ? 'rfa' : baseType(p));
 // tipo per una singola stagione: i rookie si dividono in anni garantiti (1°-2°) e Team Option (3°-4°)
 export const CONTRACT_KINDS = { std: 'Standard', rfa: 'RFA', rookie: 'Rookie · anni garantiti', to: 'Rookie · Team Option' };
 export function contractKind(p, season = SEASON_KEY) {
-  const t = contractType(p);
+  const t = contractType(p, season);
   if (t !== 'rookie') return t;
   return Object.keys(p.salaries || {}).sort().indexOf(season) >= 2 ? 'to' : 'rookie';
 }

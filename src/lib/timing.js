@@ -2,7 +2,9 @@
 // un turno = blocco di partite dello stesso giorno. Un giocatore è "bloccato"
 // appena inizia la partita della sua squadra. Regola MCC: dalla prima partita di un turno fino alla chiusura del
 // turno (tutte le partite aggiornate da Dunkest) la formazione è bloccata per intero; tra un turno e l'altro si cambia.
-const GAME_LEN_MS = 2.75 * 3600 * 1000; // durata stimata di una partita NBA (per lo stato "in corso")
+// durata stimata di un turno dopo l'ultima palla a due (uguale al margine del blocco in scripts/sync-dunkest.mjs):
+// se il calendario non si aggiorna, il turno risulta comunque concluso dopo questo tempo
+const GAME_LEN_MS = 3.5 * 3600 * 1000;
 
 export function matchFor(team, schedule) {
   if (!team || !schedule) return null;
@@ -32,7 +34,7 @@ export function roundWindows(schedule) {
 
 // turno in corso (formazione bloccata): iniziato e non ancora chiuso, null se tra un turno e l'altro
 export function turnLocked(schedule, now = Date.now()) {
-  return roundWindows(schedule).find((w) => now >= w.first && !w.ended) || null;
+  return roundWindows(schedule).find((w) => now >= w.first && !w.ended && now < w.end) || null;
 }
 
 // Stato della giornata per l'header della formazione

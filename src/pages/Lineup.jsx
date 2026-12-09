@@ -133,7 +133,9 @@ export default function Lineup() {
   // Commissioner compreso; tra un turno e l'altro si cambia. Le regole Firestore applicano lo stesso blocco lato
   // server (league/lock scritto dal sync). Nei test E2E il blocco lo decide il test (i dati live sono quelli veri)
   const ms = (x) => (x?.toMillis ? x.toMillis() : x ? new Date(x).getTime() : Infinity);
-  const serverLocked = lock ? now >= ms(lock.from) && now < ms(lock.until) || now >= ms(lock.nextFrom) : null;
+  const lockWins = lock && 'f0' in lock ? Array.from({ length: 8 }, (_, i) => [ms(lock[`f${i}`]), ms(lock[`u${i}`])]) : null;
+  const serverLocked = lockWins ? lockWins.some(([f, u]) => now >= f && now < u)
+    : lock ? now >= ms(lock.from) && now < ms(lock.until) || now >= ms(lock.nextFrom) : null;
   const mdLocked = e2e ? localStorage.getItem('mcc-e2e-locked') === '1' : serverLocked ?? (!upcoming && !!turnLocked(schedule, now));
   const canEdit = owns && !mdLocked;
 

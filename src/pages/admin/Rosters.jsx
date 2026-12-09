@@ -47,7 +47,7 @@ export default function Rosters({ franchises, franchiseById, players, owners, ok
   const setSalary = (p, v) => (v === '' || !Number.isFinite(+v) ? undefined : write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, salaries: { ...x.salaries, [SEASON_KEY]: +v } } : x)) }));
   const setRole = (p, v) => write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, role: v } : x)) });
   // tipo di contratto: rookie forza la Rookie Scale anche con meno di 4 stagioni, RFA = rifirma annuale (art. 4.7)
-  const setType = (p, t) => write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, rookie: t === 'rookie', rfa: t === 'rfa' } : x)) }, `${p.name}: contratto ${CONTRACT_KINDS[t === 'rookie' ? 'rookie' : t].replace(' · anni garantiti', '')}`);
+  const setType = (p, t) => write({ roster: f.roster.map((x) => (x.name === p.name ? { ...x, rookie: t === 'rookie', rfa: t === 'rfa' ? SEASON_KEY : false } : x)) }, `${p.name}: contratto ${CONTRACT_KINDS[t === 'rookie' ? 'rookie' : t].replace(' · anni garantiti', '')}`);
   const sign = () => {
     const dk = players.find((p) => p.name === add.name);
     if (!dk) return;
@@ -57,7 +57,7 @@ export default function Rosters({ franchises, franchiseById, players, owners, ok
     const salaries = { [SEASON_KEY]: up1(base) };
     if (add.years >= 2) salaries[NEXT[0]] = up1(base * 1.5);
     if (add.years >= 3) salaries[NEXT[1]] = up1(base * 2);
-    write({ roster: [...f.roster, { name: dk.name, team: dk.team, role: dk.pos, salaries, signedAt: today(), ...(add.years === -1 ? { rfa: true } : {}) }] }, `${dk.name} firmato`).then(() => setAdd({ name: '', years: 1, salary: '' }));
+    write({ roster: [...f.roster, { name: dk.name, team: dk.team, role: dk.pos, salaries, signedAt: today(), ...(add.years === -1 ? { rfa: SEASON_KEY } : {}) }] }, `${dk.name} firmato`).then(() => setAdd({ name: '', years: 1, salary: '' }));
   };
   const dkSel = players.find((p) => p.name === add.name);
   const yrs = (p) => Object.entries(p.salaries || {}).filter(([k]) => k > SEASON_KEY).map(([k, v]) => `${k.slice(2, 4)}/${k.slice(7)}: ${v}`).join(' · ');

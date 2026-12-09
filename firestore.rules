@@ -50,14 +50,18 @@ service cloud.firestore {
     // Calendario/risultati/formazioni H2H importati da Dunkest: visibili ai GM loggati, scrive solo il sync/admin
     match /h2h/{doc} { allow read: if member(); allow write: if isAdmin(); }
 
-    // Giornata iniziata: dalla prima partita a giornata conclusa la formazione non si cambia (nessuno, Commissioner
-    // compreso). Le finestre le scrive il sync Dunkest in league/lock; senza documento non si blocca.
+    // Turno in corso: dalla prima partita alla chiusura del turno la formazione non si cambia (nessuno, Commissioner
+    // compreso). Le finestre [fN, uN) le scrive il sync Dunkest in league/lock, ognuna con una fine stimata, così
+    // un sync saltato non lascia la formazione bloccata; senza documento non si blocca.
+    function outside(lock, i) {
+      let far = timestamp.value(253402214400000);
+      return !(request.time >= lock.get('f' + string(i), far) && request.time < lock.get('u' + string(i), far));
+    }
     function lineupOpen() {
       let path = /databases/$(database)/documents/league/lock;
-      let far = timestamp.value(253402214400000);
       let lock = exists(path) ? get(path).data : {};
-      return !(request.time >= lock.get('from', far) && request.time < lock.get('until', far))
-        && request.time < lock.get('nextFrom', far);
+      return outside(lock, 0) && outside(lock, 1) && outside(lock, 2) && outside(lock, 3)
+        && outside(lock, 4) && outside(lock, 5) && outside(lock, 6) && outside(lock, 7);
     }
 
     // Formazioni: tutti gli utenti loggati le vedono, le modifica il GM della squadra o il Commissioner
