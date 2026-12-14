@@ -3,12 +3,12 @@
 // I punti per giocatore restano quelli del sync (l'API delle statistiche non è leggibile dal browser).
 import { useEffect, useState } from 'react';
 
-const API = 'https://fantaking-api.dunkest.com/api/v1';
+export const API = 'https://fantaking-api.dunkest.com/api/v1';
 const STATUS = { 1: 'trades_open', 2: 'matches_in_progress', 3: 'substitutions_open', 4: 'calculation_in_progress', 5: 'matchday_ended', 6: 'inactive' };
 const EVERY = 2 * 60e3;
 
 // stessa forma di league/live scritta da scripts/sync-dunkest.mjs (mapSchedule)
-function mapSchedule(md) {
+export function mapSchedule(md) {
   return {
     id: md.id, number: md.number,
     rounds: (md.rounds || []).map((r) => ({
@@ -22,7 +22,7 @@ function mapSchedule(md) {
   };
 }
 
-const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).data; };
+export const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status}`); return (await r.json()).data; };
 
 export async function fetchDunkestLive() {
   const cfg = await get(`${API}/leagues/1/config`);

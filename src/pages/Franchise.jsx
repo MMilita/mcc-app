@@ -1,11 +1,13 @@
 import { Link, useParams } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
-import { CONTRACT_KINDS, capSummary, contractKind, cutCharge, isRookieScale, keyOf } from '../lib/cap';
+import { CAP, CONTRACT_KINDS, SEASON_KEY, capSummary, contractKind, cutCharge, isRookieScale, keyOf } from '../lib/cap';
+import DraftPicks from '../components/DraftPicks';
 import { ContractLegend, FranchiseLogo, RoleTag, Spinner, franchiseColors } from '../components/ui';
 import { CapCard } from './Home';
 import TeamMatches, { LastLineupButton } from '../components/TeamMatches';
 
-const SEASONS = ['2025/2026', '2026/2027', '2027/2028', '2028/2029', '2029/2030'];
+// due stagioni chiuse (per la luxury tax, art. 3.1) + quella in corso + tre future
+const SEASONS = [-2, -1, 0, 1, 2, 3].map((k) => { const y = +SEASON_KEY.slice(0, 4) + k; return `${y}/${y + 1}`; });
 
 export default function Franchise() {
   const { fid } = useParams();
@@ -57,8 +59,20 @@ export default function Franchise() {
             <tr>
               <td /><td><b>Totale cap</b></td>
               {SEASONS.map((s) => {
-                const tot = capSummary(f, s).total; // contratti + tagliati + Injury List, come il riquadro del cap
+                // stagioni chiuse: cap finale registrato; in corso e future: contratti + tagliati + Injury List
+                const tot = s < SEASON_KEY ? f.capTotals?.[s] : capSummary(f, s).total;
                 return <td key={s} className="num"><b>{tot ? fmt(tot) : ''}</b></td>;
+              })}
+              <td />
+            </tr>
+            <tr>
+              <td /><td><b>Luxury tax</b></td>
+              {SEASONS.map((s) => {
+                if (s > SEASON_KEY) return <td key={s} />;
+                if (s === SEASON_KEY) { const c = capSummary(f); return <td key={s} className="num small">{c.over > 0 ? <span className="pill warn" title="stima attuale, il cap si misura a fine Regular Season">{fmt(c.taxEuro, 1)} €</span> : <span className="muted">–</span>}</td>; }
+                const tot = f.capTotals?.[s]; const tax = f.taxPaid?.[s];
+                const lt = tot != null ? tot > CAP : tax != null ? tax > 0 : null;
+                return <td key={s} className="num small">{lt ? <span className="pill bad">{tax ? `${fmt(tax, 1)} €` : 'sì'}</span> : lt === false ? <span className="pill ok">no</span> : ''}</td>;
               })}
               <td />
             </tr>
@@ -66,6 +80,7 @@ export default function Franchise() {
         </table>
         <div className="pad" style={{ paddingTop: 10 }}><ContractLegend /></div>
       </div>
+      <DraftPicks franchise={f} />
       <TeamMatches franchise={f} />
       {f.names?.length > 0 && (
         <div className="card pad"><h3>Storia</h3><ul className="small" style={{ margin: '8px 0 0', paddingLeft: 18 }}>{f.names.map((n) => <li key={n}>{n}</li>)}</ul></div>

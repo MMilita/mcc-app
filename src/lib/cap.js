@@ -100,6 +100,22 @@ export function capSummary(franchise, season = SEASON_KEY) {
   };
 }
 
+// Storico del cap delle stagioni chiuse (art. 3.1: la luxury tax non si può fare per tre stagioni consecutive).
+// capTotals[stagione] = cap finale registrato (dal file Excel o con "Chiudi stagione"), taxPaid[stagione] = € pagati.
+export const pastSeasons = (n = 3, season = SEASON_KEY) => {
+  const out = []; let s = season;
+  for (let i = 0; i < n; i++) { s = seasonBefore(s); out.unshift(s); }
+  return out;
+};
+export function capHistory(franchise, n = 3, season = SEASON_KEY) {
+  return pastSeasons(n, season).map((s) => {
+    const total = franchise?.capTotals?.[s] ?? null;
+    const tax = franchise?.taxPaid?.[s] ?? null;
+    return { season: s, total, tax, lt: total != null ? total > CAP : tax != null ? tax > 0 : null };
+  });
+}
+export const shortSeason = (s) => `${s.slice(2, 4)}/${s.slice(7)}`;
+
 export function roleCounts(roster = []) {
   return roster.reduce((acc, p) => ({ ...acc, [p.role]: (acc[p.role] || 0) + 1 }), {});
 }

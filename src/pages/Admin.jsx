@@ -13,8 +13,10 @@ import Records from './admin/Records';
 import RulesEditor from './admin/RulesEditor';
 import TournamentsAdmin from './admin/TournamentsAdmin';
 import HistoryAdmin from './admin/HistoryAdmin';
+import FranchisesAdmin from './admin/FranchisesAdmin';
+import PicksAdmin from './admin/PicksAdmin';
 
-const TABS = [['users', 'Utenti'], ['site', 'Landing & giornata'], ['standings', 'Classifica'], ['rosters', 'Rose & contratti'], ['records', 'Albo & record'], ['rules', 'Regolamento'], ['tournaments', 'Tornei'], ['history', 'Storico'], ['lineups', 'Formazioni'], ['sync', 'Dati Dunkest'], ['mcc', 'Motore MCC']];
+const TABS = [['users', 'Utenti'], ['site', 'Landing & giornata'], ['standings', 'Classifica'], ['rosters', 'Rose & contratti'], ['picks', 'Scelte draft'], ['franchises', 'Franchigie'], ['records', 'Albo & record'], ['rules', 'Regolamento'], ['tournaments', 'Tornei'], ['history', 'Storico'], ['lineups', 'Formazioni'], ['sync', 'Dati Dunkest'], ['mcc', 'Motore MCC']];
 
 function useCol(name) {
   const [rows, setRows] = useState([]);
@@ -62,9 +64,9 @@ export default function Admin() {
 
       {tab === 'users' && <Users users={users} franchises={franchises} ok={ok} fail={fail} />}
       {tab === 'site' && <Site config={config} ok={ok} fail={fail} />}
-      {tab === 'standings' && (h2hPublic?.standings?.length
-        ? <div className="card pad"><h3>Classifica</h3><p className="small muted">La classifica arriva in automatico da Dunkest (sync H2H): le modifiche manuali qui non verrebbero mostrate. L'editor torna disponibile solo se il sync H2H si ferma.</p></div>
-        : <Standings standings={standings} ok={ok} fail={fail} />)}
+      {tab === 'standings' && <Standings standings={data.manualStandings} dunkest={h2hPublic} source={data.standingsSource} franchises={franchises} ok={ok} fail={fail} />}
+      {tab === 'picks' && <PicksAdmin ok={ok} fail={fail} />}
+      {tab === 'franchises' && <FranchisesAdmin ok={ok} fail={fail} />}
       {tab === 'rules' && <RulesEditor ok={ok} fail={fail} />}
       {tab === 'tournaments' && <TournamentsAdmin ok={ok} fail={fail} />}
       {tab === 'history' && <HistoryAdmin ok={ok} fail={fail} />}

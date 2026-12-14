@@ -62,7 +62,7 @@ async function main() {
   const targets = ONLY_CURRENT ? played.filter((m) => m.id === current.id) : cfg.matchdays;
 
   // dati per il punteggio calcolato dall'app (formazioni salvate sull'app + punti esatti Dunkest)
-  const franchises = await listDocs('franchises');
+  const franchises = (await listDocs('franchises')).filter((f) => !f.archived); // le archiviate non giocano
   const histories = {};
   // sync "solo giornata in corso" (ogni 15'): basta lo storico recente più l'ultimo salvataggio precedente,
   // che è la formazione in vigore all'inizio della giornata → poche letture invece dell'intero storico

@@ -3,7 +3,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { fmt } from '../../lib/data';
-import { capSummary, CONTRACT_KINDS, contractKind, contractType, cutCharge, isRookieScale, keyOf, SEASON_KEY } from '../../lib/cap';
+import { CAP, capSummary, CONTRACT_KINDS, contractKind, contractType, cutCharge, isRookieScale, keyOf, pastSeasons, SEASON_KEY } from '../../lib/cap';
 import { ContractLegend, FranchiseLogo, Spinner } from '../../components/ui';
 
 
@@ -142,8 +142,44 @@ export default function Rosters({ franchises, franchiseById, players, owners, ok
         <button className="btn" disabled={!dkSel || (+add.salary > 0 && +add.salary < dkSel.cr)} onClick={sign}>Aggiungi a {f.name}</button>
       </div>
 
+      <CapHistoryEditor key={`ch-${f.id}`} f={f} franchises={franchises} write={write} ok={ok} fail={fail} />
       <LogoEditor f={f} write={write} />
       <FranchiseInfo key={f.id} f={f} write={write} />
+    </div>
+  );
+}
+
+// Storico del cap: cap finale e luxury tax delle stagioni chiuse (art. 3.1, mai tre stagioni di tax di fila).
+// A fine stagione "Chiudi stagione" registra il cap conteggiato e la tax di tutte le franchigie.
+function CapHistoryEditor({ f, franchises, write, ok, fail }) {
+  const seasons = pastSeasons(3);
+  const [v, setV] = useState(() => Object.fromEntries(seasons.flatMap((s) => [[`c${s}`, f.capTotals?.[s] ?? ''], [`t${s}`, f.taxPaid?.[s] ?? '']])));
+  const [confirm, setConfirm] = useState(false);
+  const num = (x) => (x === '' || x == null ? null : +x);
+  const save = () => write({
+    capTotals: { ...(f.capTotals || {}), ...Object.fromEntries(seasons.map((s) => [s, num(v[`c${s}`])])) },
+    taxPaid: { ...(f.taxPaid || {}), ...Object.fromEntries(seasons.map((s) => [s, num(v[`t${s}`])])) },
+  }, 'Storico cap salvato');
+  const closeSeason = () => Promise.all(franchises.map((x) => { const c = capSummary(x); return updateDoc(doc(db, 'franchises', x.id), { capTotals: { ...(x.capTotals || {}), [SEASON_KEY]: c.counted }, taxPaid: { ...(x.taxPaid || {}), [SEASON_KEY]: c.taxEuro } }); }))
+    .then(() => { setConfirm(false); ok(`Cap finale ${SEASON_KEY} registrato`); }, fail);
+  return (
+    <div className="card pad" style={{ minWidth: 0 }}>
+      <h3>Storico salary cap · {f.name}</h3>
+      <p className="small muted">Cap finale e luxury tax delle stagioni chiuse: si vedono nel riquadro del cap, nella pagina della franchigia e in Lega → Salary cap. Con due stagioni di tax di fila la terza è vietata (art. 3.1).</p>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Stagione</th><th>Cap finale</th><th>Luxury tax €</th></tr></thead>
+        <tbody>{seasons.map((s) => (
+          <tr key={s}><td className="num">{s}</td>
+            <td><input aria-label={`Cap finale ${s}`} type="number" step="0.1" value={v[`c${s}`]} onChange={(e) => setV({ ...v, [`c${s}`]: e.target.value })} style={{ width: 100 }} /> {num(v[`c${s}`]) > CAP && <span className="pill bad">LT</span>}</td>
+            <td><input aria-label={`Luxury tax ${s}`} type="number" step="0.1" value={v[`t${s}`]} onChange={(e) => setV({ ...v, [`t${s}`]: e.target.value })} style={{ width: 100 }} /></td></tr>
+        ))}</tbody>
+      </table></div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+        <button className="btn" onClick={save}>Salva storico</button>
+        {confirm
+          ? <><span className="small">Registra per tutte le franchigie il cap conteggiato e la tax di oggi come finali {SEASON_KEY}?</span><button className="btn sm ghost" onClick={() => setConfirm(false)}>Annulla</button><button className="btn sm red" onClick={closeSeason}>Conferma</button></>
+          : <button className="btn sm ghost" title="Da usare a fine Regular Season" onClick={() => setConfirm(true)}>Chiudi stagione {SEASON_KEY}</button>}
+      </div>
     </div>
   );
 }
@@ -172,7 +208,7 @@ function imageToLogo(file) {
   });
 }
 
-function LogoEditor({ f, write }) {
+export function LogoEditor({ f, write }) {
   const [busy, setBusy] = useState(false);
   const original = `/logos/${f.id}.webp`;
   const onFile = async (e) => {
@@ -191,7 +227,7 @@ function LogoEditor({ f, write }) {
             {busy ? 'Caricamento…' : 'Carica nuovo stemma'}
             <input type="file" accept="image/*" onChange={onFile} disabled={busy} style={{ display: 'none' }} aria-label={`Nuovo stemma ${f.name}`} />
           </label>
-          {f.logo !== original && <button className="btn sm ghost" onClick={() => write({ logo: original }, 'Stemma originale ripristinato')}>Ripristina stemma originale</button>}
+          {f.logo !== original && !f.createdAt && <button className="btn sm ghost" onClick={() => write({ logo: original }, 'Stemma originale ripristinato')}>Ripristina stemma originale</button>}
         </div>
       </div>
       <p className="small muted" style={{ marginTop: 10 }}>PNG, JPG o WebP. Meglio un'immagine quadrata: viene ritagliata al centro e mostrata in un cerchio. Cambia subito su sito e app.</p>
@@ -200,7 +236,7 @@ function LogoEditor({ f, write }) {
 }
 
 // Dati societari, palmarès e premi: una voce per riga
-function FranchiseInfo({ f, write }) {
+export function FranchiseInfo({ f, write }) {
   const AW = ['MVP', 'DPY', 'ROY', '6MY', 'MIP', 'CPY', 'COY'];
   const [v, setV] = useState(() => ({
     gm: f.gm || '', quartiere: f.quartiere || '', zona: f.zona || '', founded: f.founded || '', arena: f.arena || '', colors: f.colors || '',

@@ -15,6 +15,7 @@ import { keyOf, salaryOf } from '../lib/cap';
 import { CAPTAIN_MULT, SLOT_WEIGHT, countdown, fmtDay, fmtTime, hasStarted, lockInfo, matchFor, matchdayState, roundWindows, turnLocked } from '../lib/timing';
 import { FranchiseLogo, Icon, Jersey, RoleTag, Sheet, Spinner } from '../components/ui';
 import PlayerDetail from '../components/PlayerDetail';
+import NbaSchedule from '../components/NbaSchedule';
 
 const FORMATIONS = [[2, 2, 1], [1, 2, 2], [1, 3, 1], [2, 1, 2], [3, 1, 1]];
 const MAX = { G: 3, A: 3, C: 2 };
@@ -539,6 +540,10 @@ export default function Lineup() {
           {panel === 'rosa' ? rosterList : calendar}
           <p className="small muted" style={{ marginTop: 10 }}>Dati Dunkest{live?.updatedAt ? ` aggiornati ${live.updatedAt.toDate().toLocaleString('it-IT')}` : playersMeta?.updatedAt ? ` aggiornati ${playersMeta.updatedAt.toDate().toLocaleString('it-IT')}` : ''} · orari italiani</p>
         </div>
+      </div>
+
+      <div className="card pad" style={{ marginTop: 16 }}>
+        <NbaSchedule current={mdNumber} myTeams={[...new Set(roster.map((p) => p.dk?.team || p.team))]} />
       </div>
 
       {subFrom && (

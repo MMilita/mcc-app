@@ -157,7 +157,7 @@ function LiveBoard({ live, standings, byName }) {
 }
 
 export default function Landing() {
-  const { franchises, standings, records, config, loading, user, live, h2hPublic } = useData();
+  const { franchises, allFranchises, standings, records, config, loading, user, live, h2hPublic } = useData();
   const tcfg = useTournamentsConfig();
   const [allAwards, setAllAwards] = useState(false);
   const [recTab, setRecTab] = useState('regularSeason');
@@ -172,9 +172,10 @@ export default function Landing() {
     const id = window.location.hash.slice(1);
     if (!loading && sections.some(([k]) => k === id)) setTimeout(() => smoothScrollTo(id), 250);
   }, [loading]);
-  const awards = useMemo(() => awardsTable(franchises), [franchises]);
-  const palmares = useMemo(() => parsePalmares(franchises), [franchises]);
-  const byName = useMemo(() => Object.fromEntries(franchises.map((f) => [f.name, f])), [franchises]);
+  // premi e palmarès comprendono anche le franchigie archiviate (non più in lega)
+  const awards = useMemo(() => awardsTable(allFranchises), [allFranchises]);
+  const palmares = useMemo(() => parsePalmares(allFranchises), [allFranchises]);
+  const byName = useMemo(() => Object.fromEntries(allFranchises.map((f) => [f.name, f])), [allFranchises]);
   const showGM = config.showGM !== false;
   // premi: di default solo le ultime 2 stagioni, il resto su richiesta (la lista completa occupava mezza pagina)
   const filteredAwards = awards.filter((a) => awardFilter === 'ALL' || a.award === awardFilter);
@@ -312,13 +313,14 @@ export default function Landing() {
             <div className="section-head"><div><div className="kicker">Palmarès</div><h2>Albo d'oro</h2></div><Link to="/storico" className="btn sm ghost">Storico stagione per stagione →</Link></div>
             <ol className="champions">
               {(records?.champions || []).slice().sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([y, t]) => {
-                const f = franchises.find((x) => (x.names || []).some((n) => n.startsWith(t)) || x.name === t);
+                const f = allFranchises.find((x) => x.name === t) || allFranchises.find((x) => (x.names || []).some((n) => n.startsWith(t)));
                 return (
                   <li key={y}>
                     <span className="year">{y}</span>
                     <FranchiseLogo f={f} size={52} />
                     <b>{t}</b>
-                    {f && f.name !== t && <small className="muted">oggi {f.name}</small>}
+                    {f && f.name !== t && !f.archived && <small className="muted">oggi {f.name}</small>}
+                    {f?.archived && <small className="muted">non più in lega</small>}
                   </li>
                 );
               })}

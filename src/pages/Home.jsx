@@ -3,11 +3,30 @@ import { Link } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
-import { capSummary, CAP, APRON, salaryOf, keyOf, contractKind, CONTRACT_KINDS } from '../lib/cap';
+import { capSummary, capHistory, shortSeason, CAP, APRON, salaryOf, keyOf, contractKind, CONTRACT_KINDS } from '../lib/cap';
 import { ContractLegend, FranchiseLogo, RoleTag } from '../components/ui';
 import TeamMatches from '../components/TeamMatches';
 import UpdatesToast from '../components/UpdatesToast';
 import { countdown, fmtDay, fmtTime, lockInfo, matchdayState } from '../lib/timing';
+
+// ultime due stagioni chiuse: cap finale e luxury tax (serve a sapere se un terzo anno di tax è vietato)
+export function CapHistoryRow({ franchise, c }) {
+  const hist = capHistory(franchise, 2);
+  if (hist.every((h) => h.total == null && h.tax == null)) return null;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <span className="small muted">Stagioni precedenti:</span>
+        {hist.map((h) => (
+          <span key={h.season} className={`pill ${h.lt ? 'bad' : h.lt === false ? 'ok' : ''}`} title={h.tax != null ? `Luxury tax pagata: ${fmt(h.tax, 1)} €` : undefined}>
+            {shortSeason(h.season)} · {h.total != null ? fmt(h.total) : '–'} · {h.lt ? `Luxury Tax${h.tax ? ` ${fmt(h.tax, 1)} €` : ''}` : h.lt === false ? 'sotto il cap' : 'n.d.'}
+          </span>
+        ))}
+      </div>
+      {c.secondYear && !c.thirdYearRisk && <p className="small" style={{ margin: '6px 0 0' }}>Sopra il cap la scorsa stagione: se sfori anche quest'anno la luxury tax è di 2 € per milione e la prossima stagione non potrai sforare (art. 3.1).</p>}
+    </div>
+  );
+}
 
 export function CapCard({ franchise }) {
   const c = capSummary(franchise);
@@ -27,6 +46,7 @@ export function CapCard({ franchise }) {
       <div className="row between small muted" style={{ marginTop: 8 }}>
         <span>Contratti attivi {fmt(c.activeTotal)}</span><span>Tagliati {fmt(c.cutTotal)}</span><span>{c.players} giocatori</span>
       </div>
+      <CapHistoryRow franchise={franchise} c={c} />
       {c.thirdYearRisk && <p className="small" style={{ marginBottom: 0, color: 'var(--cross)', fontWeight: 600 }}>Attenzione: sopra il cap nelle due stagioni precedenti. Un terzo anno consecutivo non è consentito: a fine Regular Season verrebbero annullati i contratti più costosi fino a rientrare (art. 3.1).</p>}
       {c.draftFloor != null && <p className="small" style={{ marginBottom: 0 }}>Sforato al FantaDraft: a fine stagione conta almeno <b>{fmt(c.draftFloor)}</b> (art. 3.1), anche se adesso sei a {fmt(c.total)}. Luxury tax calcolata su {fmt(c.counted)}.</p>}
       {c.over > 0 && <p className="small" style={{ marginBottom: 0 }}>Oltre il cap di <b>{fmt(c.over)}</b> · luxury tax stimata <b>{fmt(c.taxEuro, 2)} €</b> ({c.taxRate} € per milione{c.secondYear ? ', secondo anno consecutivo' : ''}). {c.draftFloor == null ? 'Si recupera con i tagli entro la Trade Deadline (il cap si misura a fine Regular Season).' : ''}</p>}

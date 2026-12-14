@@ -83,7 +83,10 @@ export function DataProvider({ children }) {
     // solo i blocchi dell'ultimo sync (se i giocatori calano, un vecchio chunk_N può restare in Firestore)
     const chunks = (playersCol.data || []).filter((d) => d.id.startsWith('chunk_') && (!playersMeta?.chunks || +d.id.slice(6) < playersMeta.chunks));
     const players = chunks.flatMap((c) => c.players || []);
-    const fr = (franchises.data || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    // franchigie archiviate (ritirate o sostituite): fuori da rose, formazioni e classifica, ma restano con
+    // i loro dati per albo d'oro, palmarès e storico
+    const allFr = (franchises.data || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    const fr = allFr.filter((f) => !f.archived);
     // proprietario di ogni giocatore (contratti attivi)
     const owners = {};
     fr.forEach((f) => (f.roster || []).forEach((p) => { owners[keyOf(p.name)] = f.id; }));
@@ -102,13 +105,18 @@ export function DataProvider({ children }) {
       myFranchiseId: profile?.franchiseId || null,
       config: config.data || {},
       franchises: fr,
-      franchiseById: Object.fromEntries(fr.map((f) => [f.id, f])),
+      allFranchises: allFr,
+      pastFranchises: allFr.filter((f) => f.archived),
+      franchiseById: Object.fromEntries(allFr.map((f) => [f.id, f])),
       franchiseByName,
-      standings: h2hPublic.data?.standings?.length ? {
+      // classifica: da Dunkest (sync H2H) oppure gestita a mano dal Commissioner (config.standingsSource = 'manual')
+      standingsSource: config.data?.standingsSource === 'manual' || !h2hPublic.data?.standings?.length ? 'manual' : 'dunkest',
+      standings: config.data?.standingsSource !== 'manual' && h2hPublic.data?.standings?.length ? {
         season: standings.data?.season || '2026/27', source: 'Dunkest · aggiornata in automatico', matchday: h2hPublic.data.matchday,
         rows: h2hPublic.data.standings.map((r) => ({ ...r, team: teamName(r.team) })),
         liveMatchday: (h2hPublic.data.current || []).map((m) => ({ home: teamName(m.home), hs: m.hs ?? 0, away: teamName(m.away), as: m.as ?? 0 })),
       } : standings.data,
+      manualStandings: standings.data, // classifica gestita dal Commissioner (league/standings)
       records: records.data ? unpackRows(records.data) : records.data,
       live: mergeLive(live.data, direct),
       lock: lock.data,

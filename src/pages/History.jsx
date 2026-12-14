@@ -39,8 +39,8 @@ export function buildSeasons(franchises, records, stored = {}) {
 }
 
 function SeasonCard({ s }) {
-  const { franchises } = useData();
-  const f = (name) => franchises.find((x) => x.name === name || (x.names || []).some((n) => n.startsWith(name || '¬')));
+  const { allFranchises: franchises } = useData();
+  const f = (name) => franchises.find((x) => x.name === name) || franchises.find((x) => x.name === name || (x.names || []).some((n) => n.startsWith(name || '¬')));
   const W = ({ label, name }) => (name ? <div className="hs-w"><small>{label}</small><span className="tcell"><FranchiseLogo f={f(name)} size={24} />{name}</span></div> : null);
   const empty = !s.champion && !s.rs && !s.ist && !s.playout && !(s.awards || []).length && !s.notes && !(s.links || []).length;
   return (
@@ -63,14 +63,35 @@ function SeasonCard({ s }) {
   );
 }
 
+// franchigie che non sono più in lega (ritirate o sostituite): restano con i loro dati
+export function PastFranchises({ list }) {
+  const { franchiseById } = useData();
+  if (!list?.length) return null;
+  return (
+    <section className="grid" style={{ gap: 10 }} id="franchigie-storiche">
+      <h3>Franchigie che non ci sono più</h3>
+      {list.map((f) => (
+        <article key={f.id} className="hs-card">
+          <header><span className="tcell"><FranchiseLogo f={f} size={40} /><span><b>{f.name}</b><small className="muted" style={{ display: 'block' }}>{[f.activeYears, f.gm && `GM ${f.gm}`, f.quartiere].filter(Boolean).join(' · ')}</small></span></span></header>
+          {(f.palmares || []).length > 0 && <div className="hs-awards">{f.palmares.map((p) => <span key={p} className="chip">{p}</span>)}</div>}
+          {(f.names || []).length > 1 && <p className="small muted" style={{ margin: 0 }}>{f.names.join(' · ')}</p>}
+          {f.archiveNotes && <p className="small" style={{ whiteSpace: 'pre-line', margin: 0 }}>{f.archiveNotes}</p>}
+          {f.successor && <p className="small muted" style={{ margin: 0 }}>Sostituita da {franchiseById[f.successor]?.name || f.successor}</p>}
+        </article>
+      ))}
+    </section>
+  );
+}
+
 export default function History({ embedded = false }) {
-  const { franchises, records } = useData();
+  const { allFranchises: franchises, pastFranchises, records } = useData();
   const stored = useHistoryDoc();
   const seasons = useMemo(() => (stored === undefined ? [] : buildSeasons(franchises, records, stored)), [franchises, records, stored]);
   const body = stored === undefined || !franchises.length ? <Spinner /> : (
     <div className="grid" style={{ gap: 14 }}>
       <nav className="hs-years" aria-label="Stagioni">{seasons.map((s) => <a key={s.year} href={`#stagione-${s.year}`} onClick={(e) => { e.preventDefault(); document.getElementById(`stagione-${s.year}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>{seasonLabel(s.year)}</a>)}</nav>
       {seasons.map((s) => <SeasonCard key={s.year} s={s} />)}
+      <PastFranchises list={pastFranchises} />
       <p className="small muted">Vincitori dai palmarès ufficiali delle franchigie. Note e file delle stagioni sono curati dal Commissioner.</p>
     </div>
   );

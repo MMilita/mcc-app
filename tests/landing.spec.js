@@ -20,7 +20,7 @@ test.describe('Landing pubblica', () => {
     const broken = await page.locator('img.flogo').evaluateAll((imgs) => imgs.filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.alt));
     expect(broken, 'loghi non caricati').toEqual([]);
     // albo d'oro
-    await expect(page.locator('.champions li')).toHaveCount(7);
+    await expect(page.locator('.champions li').nth(6)).toBeVisible(); // almeno 7 (il Commissioner può aggiungerne)
     await noHorizontalScroll(page);
     await snap(page, ti, 'landing');
     expect(errors).toEqual([]);
