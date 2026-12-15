@@ -17,3 +17,8 @@ export function usePicks() {
 export const DRAFT_SEASONS = [1, 2, 3].map((k) => { const y = +SEASON_KEY.slice(0, 4) + k; return `${y}/${y + 1}`; });
 export const draftLabel = (s) => `Draft ${s.slice(0, 4)}`;
 export const roundLabel = (r) => `${r}° giro`;
+
+// Storico dal file Excel (franchise.picksExcel = { stagione: ['2 (RED)', …] }): il file non dice se la scelta è stata
+// acquisita o ceduta, lo indica il Commissioner. franchise.picksExcelDir = { stagione: ['a' | 'c' | null, …] } (stesso ordine).
+export const PICK_DIR = { a: 'Acquisita', c: 'Ceduta' };
+export const excelDir = (f, season, i) => f?.picksExcelDir?.[season]?.[i] || null;

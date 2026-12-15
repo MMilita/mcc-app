@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useData } from '../lib/data';
 import { SEASON_KEY } from '../lib/cap';
-import { draftLabel, roundLabel, usePicks } from '../lib/picks';
+import { PICK_DIR, draftLabel, excelDir, roundLabel, usePicks } from '../lib/picks';
 import { FranchiseLogo } from './ui';
 
 export default function DraftPicks({ franchise: f }) {
@@ -20,7 +20,7 @@ export default function DraftPicks({ franchise: f }) {
     const acquired = p.owner === f.id;
     const other = acquired ? p.original : p.owner;
     return (
-      <tr>
+      <tr className={`pk-row ${acquired ? 'acq' : 'ced'}`}>
         <td className="num">{draftLabel(p.season)}</td>
         <td>{roundLabel(p.round)}</td>
         <td><span className={`pill ${acquired ? 'ok' : 'bad'}`}>{acquired ? 'Acquisita' : 'Ceduta'}</span></td>
@@ -34,7 +34,7 @@ export default function DraftPicks({ franchise: f }) {
   );
   return (
     <div className="card table-wrap">
-      <div className="pad" style={{ paddingBottom: 0 }}><h3>Scelte al Draft</h3><p className="small muted" style={{ margin: '4px 0 0' }}>Scelte scambiate nelle trade. Le scelte non elencate restano alla franchigia.</p></div>
+      <div className="pad" style={{ paddingBottom: 0 }}><h3>Scelte al Draft</h3><p className="small muted" style={{ margin: '4px 0 0' }}>Scelte scambiate nelle trade: in verde le acquisite, in rosso le cedute. Le scelte non elencate restano alla franchigia.</p></div>
       {upcoming.length ? <table><tbody>{upcoming.map((p) => <Row key={p.id} p={p} />)}</tbody></table> : <p className="pad small muted" style={{ margin: 0 }}>Nessuna scelta scambiata per i prossimi Draft.</p>}
       {(used.length > 0 || excel.length > 0) && (
         <div className="pad" style={{ paddingTop: 6 }}>
@@ -45,13 +45,26 @@ export default function DraftPicks({ franchise: f }) {
               {excel.length > 0 && (
                 <div style={{ marginTop: 8 }}>
                   <div className="small muted">Dal file Excel della lega (giro e squadra, come annotati nel foglio):</div>
-                  {excel.map(([s, list]) => <div key={s} className="small" style={{ marginTop: 4 }}><b>{s}</b> · {list.join(' · ')}</div>)}
+                  {excel.map(([s, list]) => (
+                    <div key={s} className="pk-excel"><b className="small">{s}</b>
+                      {list.map((x, i) => { const d = excelDir(f, s, i); return <span key={i} className={`pk-chip ${d === 'a' ? 'acq' : d === 'c' ? 'ced' : ''}`} title={PICK_DIR[d] || 'Da indicare'}>{x}{d ? ` · ${PICK_DIR[d].toLowerCase()}` : ''}</span>; })}
+                    </div>
+                  ))}
+                  <PickLegend />
                 </div>
               )}
             </>
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+export function PickLegend() {
+  return (
+    <div className="pk-legend small muted">
+      <span><i className="pk-dot acq" /> acquisita</span><span><i className="pk-dot ced" /> ceduta</span><span><i className="pk-dot" /> da indicare</span>
     </div>
   );
 }

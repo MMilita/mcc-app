@@ -6,7 +6,7 @@ import { disablePush, enablePush, pushState, pushSupport } from '../lib/push';
 const RULES = [
   ['Rosa', 'Minimo 10 giocatori (4 G, 4 A, 2 C), massimo 15. Dei 5 extra non più di 3 dello stesso ruolo. Almeno un rookie sempre a roster.'],
   ['Salary cap', '120 milioni, calcolato a fine Regular Season. Soft cap fino all\'Apron di 150. Floor 96 (80%).'],
-  ['Luxury Tax', '1 € per milione oltre il cap; 2 € se si sfora per il 2° anno consecutivo. Al 3° anno consecutivo vengono annullati i contratti più costosi.'],
+  ['Luxury Tax', '1 € per milione oltre il cap; 2 € se si sfora per il 2° anno consecutivo. Dopo due anni consecutivi si può sforare solo durante la Regular Season: al Draft e a fine stagione bisogna essere sotto il cap, altrimenti vengono annullati i contratti più costosi.'],
   ['Contratti', 'Da 1 a 3 anni. 1° anno = valore Dunkest all\'acquisto; +50% il 2° anno, +100% il 3°. Decimali arrotondati per eccesso.'],
   ['Free agent', 'Offerta nel gruppo mercato ≥ valore Dunkest attuale. Rilanci entro 12 ore; massimo 48 ore poi busta chiusa al Commissioner. Si chiude 48 ore prima della Trade Deadline.'],
   ['Tagli', '4 a stagione, fino alla Trade Deadline. Il tagliato pesa il 50% sul cap per tutta la durata (arrotondato per difetto).'],

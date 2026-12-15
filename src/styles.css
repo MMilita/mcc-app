@@ -858,3 +858,18 @@ button.tm-row:hover { background: var(--surface-2); }
 @keyframes lpFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .lp-menu-panel, .lp-menu-bg { animation: none; } }
 .lp-menu-panel:focus { outline: none; }
+
+/* scelte al Draft: verde = acquisita, rosso = ceduta (come nel file Excel della lega) */
+.pk-row.acq td:first-child { box-shadow: inset 4px 0 0 var(--mint); }
+.pk-row.ced td:first-child { box-shadow: inset 4px 0 0 var(--cross); }
+.pk-row.acq td { background: rgba(47, 191, 113, .06); }
+.pk-row.ced td { background: rgba(212, 32, 44, .05); }
+.pk-excel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.pk-chip { display: inline-flex; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); border: 1px solid var(--line); }
+.pk-chip.acq { background: rgba(47, 191, 113, .16); color: #148a4c; border-color: rgba(47, 191, 113, .5); }
+.pk-chip.ced { background: rgba(212, 32, 44, .12); color: var(--cross); border-color: rgba(212, 32, 44, .45); }
+button.pk-chip { cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; }
+.pk-legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.pk-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); vertical-align: middle; margin-right: 3px; }
+.pk-dot.acq { background: var(--mint); }
+.pk-dot.ced { background: var(--cross); }

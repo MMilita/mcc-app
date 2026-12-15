@@ -165,7 +165,7 @@ function CapHistoryEditor({ f, franchises, write, ok, fail }) {
   return (
     <div className="card pad" style={{ minWidth: 0 }}>
       <h3>Storico salary cap · {f.name}</h3>
-      <p className="small muted">Cap finale e luxury tax delle stagioni chiuse: si vedono nel riquadro del cap, nella pagina della franchigia e in Lega → Salary cap. Con due stagioni di tax di fila la terza è vietata (art. 3.1).</p>
+      <p className="small muted">Cap finale e luxury tax delle stagioni chiuse: si vedono nel riquadro del cap, nella pagina della franchigia e in Lega → Salary cap. Con due stagioni di tax di fila la franchigia può sforare durante la Regular Season, ma deve essere sotto il cap al FantaDraft e a fine stagione (art. 3.1): nessun blocco sulle operazioni in stagione.</p>
       <div className="table-wrap"><table>
         <thead><tr><th>Stagione</th><th>Cap finale</th><th>Luxury tax €</th></tr></thead>
         <tbody>{seasons.map((s) => (

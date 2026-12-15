@@ -1,9 +1,10 @@
 // Dashboard Commissioner · Scelte al Draft scambiate nelle trade (league/picks)
 import { useState } from 'react';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { useData } from '../../lib/data';
-import { DRAFT_SEASONS, draftLabel, roundLabel, usePicks } from '../../lib/picks';
+import { DRAFT_SEASONS, PICK_DIR, draftLabel, excelDir, roundLabel, usePicks } from '../../lib/picks';
+import { PickLegend } from '../../components/DraftPicks';
 import { Spinner } from '../../components/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -64,6 +65,41 @@ export default function PicksAdmin({ ok, fail }) {
           </table>
         ) : <p className="pad muted small">Nessuna scelta registrata.</p>}
       </div>
+      <ExcelPicksDirection ok={ok} fail={fail} />
+    </div>
+  );
+}
+
+// Storico dal file Excel: il foglio riporta solo "giro (squadra)", il Commissioner indica se la scelta è stata
+// acquisita (verde) o ceduta (rossa). Un tocco sul chip: da indicare → acquisita → ceduta → da indicare.
+function ExcelPicksDirection({ ok, fail }) {
+  const { franchises } = useData();
+  const withExcel = franchises.filter((f) => Object.keys(f.picksExcel || {}).length);
+  const [fid, setFid] = useState('');
+  const f = withExcel.find((x) => x.id === fid) || withExcel[0];
+  if (!f) return null;
+  const next = { null: 'a', a: 'c', c: null };
+  const toggle = (season, i, label) => {
+    const list = f.picksExcel[season];
+    const cur = list.map((_, k) => excelDir(f, season, k));
+    cur[i] = next[cur[i]];
+    updateDoc(doc(db, 'franchises', f.id), { picksExcelDir: { ...(f.picksExcelDir || {}), [season]: cur } })
+      .then(() => ok(`${f.name} · ${season} · ${label}: ${cur[i] ? PICK_DIR[cur[i]].toLowerCase() : 'da indicare'}`), fail);
+  };
+  const seasons = Object.entries(f.picksExcel).sort(([a], [b]) => b.localeCompare(a));
+  const todo = withExcel.reduce((n, x) => n + Object.entries(x.picksExcel).reduce((m, [s, l]) => m + l.filter((_, k) => !excelDir(x, s, k)).length, 0), 0);
+  return (
+    <div className="card pad">
+      <h3>Storico scelte dal file Excel</h3>
+      <p className="small muted">Il file riporta solo giro e squadra: indica se ogni scelta è stata acquisita (verde) o ceduta (rossa). Tocca una scelta per cambiarla: da indicare → acquisita → ceduta. {todo ? `Ne restano ${todo} da indicare in tutta la lega.` : 'Tutte indicate.'}</p>
+      <div className="field" style={{ maxWidth: 320 }}><label htmlFor="pkx-f">Franchigia</label>
+        <select id="pkx-f" value={f.id} onChange={(e) => setFid(e.target.value)}>{withExcel.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+      {seasons.map(([s, list]) => (
+        <div key={s} className="pk-excel"><b className="small" style={{ minWidth: 76 }}>{s}</b>
+          {list.map((x, i) => { const d = excelDir(f, s, i); return <button key={i} type="button" className={`pk-chip ${d === 'a' ? 'acq' : d === 'c' ? 'ced' : ''}`} onClick={() => toggle(s, i, x)}>{x} · {d ? PICK_DIR[d].toLowerCase() : 'da indicare'}</button>; })}
+        </div>
+      ))}
+      <PickLegend />
     </div>
   );
 }
