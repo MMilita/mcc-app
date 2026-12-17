@@ -71,7 +71,7 @@ export default function Admin() {
       {tab === 'tournaments' && <TournamentsAdmin ok={ok} fail={fail} />}
       {tab === 'history' && <HistoryAdmin ok={ok} fail={fail} />}
       {tab === 'records' && <Records records={data.records} ok={ok} fail={fail} />}
-      {tab === 'rosters' && <Rosters franchises={franchises} franchiseById={franchiseById} players={players} owners={owners} ok={ok} fail={fail} />}
+      {tab === 'rosters' && <Rosters franchises={franchises} franchiseById={franchiseById} players={players} playerByKey={data.playerByKey} owners={owners} ok={ok} fail={fail} />}
       {tab === 'lineups' && (
         <div className="card table-wrap">
           <table>

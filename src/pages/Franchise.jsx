@@ -81,7 +81,7 @@ export function ContractsTable({ franchise: f }) {
           {roster.map((p) => (
             <tr key={p.name}>
               <td><RoleTag role={p.role} /></td>
-              <td style={{ whiteSpace: 'nowrap' }}><b>{p.name}</b> <span className="small muted">{p.team}</span></td>
+              <td style={{ whiteSpace: 'nowrap' }}><b>{p.name}</b> <span className="small muted">{playerByKey[keyOf(p.name)]?.team || p.team}</span></td>
               {SEASONS.map((s) => <td key={s} className="num">{p.salaries?.[s] ? <span className={`ck ck-${contractKind(p, s)}`} title={CONTRACT_KINDS[contractKind(p, s)]}>{fmt(p.salaries[s])}</span> : ''}</td>)}
               <td className="num" style={{ fontWeight: 700 }}>{fmt(playerByKey[keyOf(p.name)]?.pdk)}</td>
             </tr>

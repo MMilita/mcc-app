@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useData, fmt } from '../lib/data';
-import { capSummary, capHistory, shortSeason, roleCounts, CAP } from '../lib/cap';
+import { capSummary, capHistory, shortSeason, roleCounts, CAP, capDelta } from '../lib/cap';
+
+// record di squadra: prima Regular Season, poi Playoff, poi Finals (altre sezioni in coda)
+const REC_ORDER = ['Regular Season', 'Playoff', 'Finals'];
+const recordSections = (tr = {}) => Object.entries(tr).sort(([a], [b]) => (REC_ORDER.indexOf(a) + 1 || 99) - (REC_ORDER.indexOf(b) + 1 || 99));
 import { FranchiseLogo } from '../components/ui';
 import { awardsTable } from '../lib/awards';
 import LeagueCalendar from '../components/LeagueCalendar';
@@ -52,7 +56,7 @@ export default function League() {
       {tab === 'cap' && (
         <div className="card table-wrap">
           <table>
-            <thead><tr><th>Franchigia</th><th>Totale 26/27</th><th>Spazio</th><th className="hide-sm">Fine Draft</th><th>Tax €</th><th title="Luxury tax nelle due stagioni precedenti (art. 3.1: mai tre di fila)">LT prec.</th><th className="hide-sm">Rosa</th><th className="hide-sm">G/A/C</th></tr></thead>
+            <thead><tr><th>Franchigia</th><th>Totale 26/27</th><th title="− spazio libero sotto il cap · + oltre il cap">Vs cap</th><th className="hide-sm">Fine Draft</th><th>Tax €</th><th title="Luxury tax nelle due stagioni precedenti (art. 3.1: mai tre di fila)">LT prec.</th><th className="hide-sm">Rosa</th><th className="hide-sm">G/A/C</th></tr></thead>
             <tbody>
               {franchises.map((f) => {
                 const c = capSummary(f); const rc = roleCounts((f.roster || []).filter((p) => p.salaries?.['2026/2027']));
@@ -60,7 +64,7 @@ export default function League() {
                   <tr key={f.id}>
                     <td><span className="tcell"><FranchiseLogo f={f} size={24} /><Link to={`/app/franchigia/${f.id}`} style={{ fontWeight: 600, textDecoration: 'none' }}>{f.name}</Link></span></td>
                     <td className="num">{fmt(c.total)}</td>
-                    <td className="num" style={{ color: c.space >= 0 ? 'var(--mint)' : 'var(--cross)', fontWeight: 700 }}>{c.space >= 0 ? '+' : ''}{fmt(c.space)}</td>
+                    <td className="num" style={{ color: c.space >= 0 ? 'var(--mint)' : 'var(--cross)', fontWeight: 700 }}>{capDelta(c.space)}</td>
                     <td className="num hide-sm">{c.draftTotal != null ? fmt(c.draftTotal) : '–'}</td>
                     <td className="num" style={{ color: c.taxEuro ? 'var(--cross)' : undefined }}>{c.taxEuro ? fmt(c.taxEuro, 1) : '–'}</td>
                     <td className="small" style={{ whiteSpace: 'nowrap' }}>{capHistory(f, 2).map((h) => <span key={h.season} className={`pill ${h.lt ? 'bad' : h.lt === false ? 'ok' : ''}`} style={{ marginRight: 3 }} title={`${h.season}: ${h.total != null ? fmt(h.total) : 'n.d.'}${h.tax ? ` · ${fmt(h.tax, 1)} €` : ''}`}>{shortSeason(h.season)}{h.lt ? ' LT' : ''}</span>)}</td>
@@ -86,7 +90,7 @@ export default function League() {
 
       {tab === 'record' && (
         <div className="grid">
-          {Object.entries(records?.teamRecords || {}).map(([k, rows]) => (
+          {recordSections(records?.teamRecords).map(([k, rows]) => (
             <div key={k} className="card table-wrap">
               <div className="pad" style={{ paddingBottom: 0 }}><h3>{k}</h3></div>
               <table><tbody>{rows.map(([a, b]) => <tr key={a}><td className="small muted" style={{ width: '45%' }}>{a}</td><td style={{ fontWeight: 600 }}>{b}</td></tr>)}</tbody></table>

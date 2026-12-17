@@ -132,9 +132,23 @@ export function normName(s = '') {
     .trim();
 }
 
+// Stesso giocatore con nome breve/lungo: Nic/Nicolas Claxton, Ron/Ronald Holland, Tobi/Tobias Lawal, EJ/Elijah Harkless.
+// Serve lo stesso cognome; i nomi devono essere uno l'abbreviazione dell'altro (Seth e Stephen Curry restano distinti).
+const NICK = { ej: 'elijah', aj: 'anthony', cj: 'christopher', pj: 'paul', tj: 'terrence', gg: 'gregory' };
+export function sameNickName(a, b) {
+  const x = normName(a).split(' '), y = normName(b).split(' ');
+  if (x.at(-1) !== y.at(-1) || !x[0] || !y[0]) return false;
+  const f = x[0], g = y[0];
+  return f === g || (Math.min(f.length, g.length) >= 3 && (f.startsWith(g) || g.startsWith(f))) || NICK[f] === g || NICK[g] === f;
+}
+
 // Varianti di grafia usate nei fogli della lega
 const ALIASES = { 'jacob poeltl': 'jakob poeltl', 'maxime rainaud': 'maxime raynaud', 'alexandre sarr': 'alex sarr', 'paskal siakam': 'pascal siakam' };
 export const keyOf = (name) => {
   const n = normName(name);
   return ALIASES[n] || n;
 };
+
+// Distanza dal cap come la legge il Commissioner: "−3,2" = 3,2 di spazio libero (verde), "+5,0" = 5 oltre il cap (rosso)
+export const capDelta = (space) => (space >= 0 ? `−${fmtNum(space)}` : `+${fmtNum(-space)}`);
+const fmtNum = (n) => (Math.round(n * 10) / 10).toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });

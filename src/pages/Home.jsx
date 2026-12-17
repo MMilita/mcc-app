@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useData, fmt } from '../lib/data';
-import { capSummary, capHistory, shortSeason, CAP, APRON } from '../lib/cap';
+import { capSummary, capHistory, shortSeason, CAP, APRON, capDelta } from '../lib/cap';
 import { FranchiseView } from './Franchise';
 import UpdatesToast from '../components/UpdatesToast';
 import { countdown, fmtDay, fmtTime, lockInfo, matchdayState } from '../lib/timing';
@@ -37,8 +37,8 @@ export function CapCard({ franchise }) {
       <div className="row between" style={{ marginTop: 12 }}>
         <div><div className="display num" style={{ fontSize: 28 }}>{fmt(c.total)}</div><div className="small muted">su {CAP} di cap · apron {APRON}</div></div>
         <div style={{ textAlign: 'right' }}>
-          <div className="num" style={{ fontWeight: 800, color: c.space >= 0 ? 'var(--mint)' : 'var(--cross)' }}>{c.space >= 0 ? '+' : ''}{fmt(c.space)}</div>
-          <div className="small muted">spazio sotto i 120</div>
+          <div className="num" style={{ fontWeight: 800, color: c.space >= 0 ? 'var(--mint)' : 'var(--cross)' }}>{capDelta(c.space)}</div>
+          <div className="small muted">{c.space >= 0 ? `spazio sotto i ${CAP}` : `oltre i ${CAP}`}</div>
         </div>
       </div>
       <div className="capbar" style={{ marginTop: 10 }}><span className={c.status} style={{ width: `${pct}%` }} /></div>

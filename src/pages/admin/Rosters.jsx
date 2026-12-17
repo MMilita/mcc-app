@@ -11,7 +11,7 @@ import { ContractLegend, FranchiseLogo, Spinner } from '../../components/ui';
 const NEXT = [1, 2].map((k) => { const y = +SEASON_KEY.slice(0, 4) + k; return `${y}/${y + 1}`; });
 const up1 = (x) => Math.ceil(x * 10 - 1e-9) / 10; // arrotondamento per eccesso (Regolamento par. 3)
 
-export default function Rosters({ franchises, franchiseById, players, owners, ok, fail }) {
+export default function Rosters({ franchises, franchiseById, players, playerByKey, owners, ok, fail }) {
   const [selFid, setFid] = useState(null);
   const fid = selFid || franchises[0]?.id; // le franchigie possono arrivare dopo il primo render
   const f = franchiseById[fid];
@@ -84,7 +84,7 @@ export default function Rosters({ franchises, franchiseById, players, owners, ok
             <Fragment key={p.name}>
               <tr>
                 <td><select aria-label={`Ruolo ${p.name}`} value={p.role} onChange={(e) => setRole(p, e.target.value)} style={{ width: 62, padding: '6px' }}>{['G', 'A', 'C'].map((r) => <option key={r}>{r}</option>)}</select></td>
-                <td><b>{p.name}</b> <span className="small muted">{p.team}</span>
+                <td><b>{p.name}</b> <span className="small muted">{playerByKey?.[keyOf(p.name)]?.team || p.team}</span>
                   <div><select aria-label={`Contratto ${p.name}`} className={`ck ck-${contractKind(p)}`} value={contractType(p)} onChange={(e) => setType(p, e.target.value)} style={{ width: 'auto', padding: '3px 6px', fontSize: 12, marginTop: 4 }}>
                     <option value="std">Standard</option><option value="rookie">Rookie</option><option value="rfa">RFA</option>
                   </select></div></td>

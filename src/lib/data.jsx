@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from 'firebase/auth';
 import { collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../firebase';
-import { keyOf } from './cap';
+import { keyOf, sameNickName } from './cap';
 import { normTeam } from './names';
 import { mergeLive, useDunkestLive } from './dunkestLive';
 
@@ -82,7 +82,10 @@ export function DataProvider({ children }) {
     const playersMeta = (playersCol.data || []).find((d) => d.id === 'meta');
     // solo i blocchi dell'ultimo sync (se i giocatori calano, un vecchio chunk_N può restare in Firestore)
     const chunks = (playersCol.data || []).filter((d) => d.id.startsWith('chunk_') && (!playersMeta?.chunks || +d.id.slice(6) < playersMeta.chunks));
-    const players = chunks.flatMap((c) => c.players || []);
+    const rawPlayers = chunks.flatMap((c) => c.players || []);
+    // doppioni "solo profilo" (senza partite) di un giocatore con statistiche scritto con nome breve/lungo
+    const withStats = rawPlayers.filter((p) => !p.noGames);
+    const players = rawPlayers.filter((p) => !p.noGames || !withStats.some((x) => x.team === p.team && sameNickName(x.name, p.name)));
     // franchigie archiviate (ritirate o sostituite): fuori da rose, formazioni e classifica, ma restano con
     // i loro dati per albo d'oro, palmarès e storico
     const allFr = (franchises.data || []).slice().sort((a, b) => a.name.localeCompare(b.name));
@@ -91,7 +94,15 @@ export function DataProvider({ children }) {
     const owners = {};
     fr.forEach((f) => (f.roster || []).forEach((p) => { owners[keyOf(p.name)] = f.id; }));
     const byKey = {};
-    players.forEach((p) => { byKey[keyOf(p.name)] = p; });
+    // se lo stesso nome compare due volte (statistiche + solo profilo, senza partite) vince quello con le statistiche
+    players.forEach((p) => { const k = keyOf(p.name); if (!byKey[k] || (byKey[k].noGames && !p.noGames)) byKey[k] = p; });
+    // contratti scritti con nome breve/lungo diverso da Dunkest (Nicolas/Nic Claxton): stesso giocatore, non un free agent
+    fr.forEach((f) => [...(f.roster || []), ...(f.injured || [])].forEach((r) => {
+      const k = keyOf(r.name);
+      if (byKey[k] && !byKey[k].noGames) return;
+      const alt = players.filter((p) => !p.noGames && sameNickName(p.name, r.name));
+      if (alt.length === 1) { byKey[k] = alt[0]; owners[keyOf(alt[0].name)] = f.id; }
+    }));
     const byTeam = Object.fromEntries(fr.map((f) => [normTeam(f.name), f]));
     // i nomi Dunkest hanno a volte emoji o grafie diverse: si confrontano normalizzati
     const franchiseByName = (name) => byTeam[normTeam(name || '')] || null;

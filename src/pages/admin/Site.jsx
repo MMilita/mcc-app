@@ -2,8 +2,12 @@
 import { useEffect, useState } from 'react';
 import { doc, setDoc } from 'firebase/firestore';
 import { db } from '../../firebase';
+import { useData } from '../../lib/data';
+import { matchdayState } from '../../lib/timing';
 
 export default function Site({ config, ok, fail }) {
+  const { live } = useData();
+  const md = matchdayState(live?.schedule);
   const [c, setC] = useState(config);
   const [ann, setAnn] = useState('');
   useEffect(() => setC(config), [config]);
@@ -22,12 +26,22 @@ export default function Site({ config, ok, fail }) {
       </div>
       <div className="card pad">
         <h3>Giornata e formazioni</h3>
-        <div className="row" style={{ marginTop: 12 }}>
-          <div className="field" style={{ flex: 1 }}><label>Giornata</label><input type="number" value={c.matchday || ''} onChange={(e) => setC({ ...c, matchday: +e.target.value })} /></div>
-          <div className="field" style={{ flex: 1 }}><label>Turno</label><input value={c.round || ''} onChange={(e) => setC({ ...c, round: e.target.value })} /></div>
+        <p className="small muted">Giornata, turni e blocco delle formazioni arrivano in automatico da Dunkest: non serve fare nulla.</p>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <span className="pill ok">Giornata {live?.matchday?.number ?? '–'}</span>
+          <span className="pill">Turno {md.round || '–'}/{md.total || '–'}</span>
+          <span className={`pill ${md.open ? 'ok' : 'warn'}`}>{md.label}</span>
         </div>
-        <div className="field"><label>Scadenza sostituzioni</label><input type="datetime-local" value={local} onChange={(e) => setC({ ...c, lineupDeadline: e.target.value ? new Date(e.target.value).toISOString() : null })} /></div>
-        <button className="btn" onClick={() => save({ matchday: c.matchday, round: c.round, lineupDeadline: c.lineupDeadline || null })}>Salva giornata</button>
+        <details style={{ marginTop: 12 }}>
+          <summary className="small">Valori di riserva (solo se Dunkest non risponde)</summary>
+          <p className="small muted">Usati solo quando i dati di Dunkest mancano. Ultimo valore salvato: giornata {config.matchday || '–'}.</p>
+          <div className="row" style={{ marginTop: 8 }}>
+            <div className="field" style={{ flex: 1 }}><label>Giornata</label><input type="number" value={c.matchday || ''} onChange={(e) => setC({ ...c, matchday: +e.target.value })} /></div>
+            <div className="field" style={{ flex: 1 }}><label>Turno</label><input value={c.round || ''} onChange={(e) => setC({ ...c, round: e.target.value })} /></div>
+          </div>
+          <div className="field"><label>Scadenza sostituzioni</label><input type="datetime-local" value={local} onChange={(e) => setC({ ...c, lineupDeadline: e.target.value ? new Date(e.target.value).toISOString() : null })} /></div>
+          <button className="btn sm" onClick={() => save({ matchday: c.matchday, round: c.round, lineupDeadline: c.lineupDeadline || null })}>Salva valori di riserva</button>
+        </details>
       </div>
       <div className="card pad">
         <h3>Novità dell'app</h3>

@@ -6,6 +6,7 @@
 import { commit, getDocData } from './firestore.mjs';
 import { sendReminders } from './push-reminders.mjs';
 import { cbsInjuries, fantakingProfiles, nameKey } from './mcc/sources.mjs';
+import { sameNickName } from '../src/lib/cap.js';
 
 const SEASON_ID = process.env.DUNKEST_SEASON_ID || '29'; // NBA 2026/27 (stats dunkest.com)
 const LEAGUE_ID = 1; // NBA su fantaking-api
@@ -68,7 +69,9 @@ async function profileOnlyPlayers(players, jerseys) {
   const lastId = Math.max(profiles.lastId || 0, Number(idx?.lastId) || 0);
   const have = new Set(players.map((p) => nameKey(p.name)));
   const pos = { Guard: 'G', Forward: 'A', Center: 'C' };
-  const list = profiles.filter((p) => !have.has(nameKey(`${p.first_name} ${p.last_name}`))).map((p) => {
+  // stesso giocatore con nome breve/lungo (Nic/Nicolas Claxton, Alex/Alexandre Sarr): non va aggiunto una seconda volta
+  const twin = (p) => players.some((x) => x.team === p.team.abbreviation && sameNickName(x.name, `${p.first_name} ${p.last_name}`));
+  const list = profiles.filter((p) => !have.has(nameKey(`${p.first_name} ${p.last_name}`)) && !twin(p)).map((p) => {
     const name = `${p.first_name} ${p.last_name}`.trim();
     return {
       id: 1e6 + Number(p.id), fk: Number(p.id), name, first: p.first_name, last: p.last_name, team: p.team.abbreviation,

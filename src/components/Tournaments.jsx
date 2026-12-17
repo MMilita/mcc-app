@@ -101,7 +101,7 @@ function istModel(ist, idx, current, rsRows) {
 function IstGroups({ tables }) {
   return (
     <div className="tg-groups">
-      {Object.entries(tables).map(([g, rows]) => (
+      {Object.entries(tables).sort(([a], [b]) => a.localeCompare(b)).map(([g, rows]) => (
         <div key={g} className="card table-wrap">
           <div className="pad" style={{ paddingBottom: 0 }}><h3>Girone {g}</h3></div>
           <table><thead><tr><th>#</th><th>Franchigia</th><th>V</th><th>P</th><th>PF</th></tr></thead>
